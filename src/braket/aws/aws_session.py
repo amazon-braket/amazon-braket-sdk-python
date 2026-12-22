@@ -214,7 +214,7 @@ class AwsSession:
         )
 
     @staticmethod
-    def _add_cost_tracker_count_handler(request: awsrequest.AWSRequest, **kwargs) -> None:  # ruff:ignore[unused-static-method-argument]
+    def _add_cost_tracker_count_handler(request: awsrequest.AWSRequest, **kwargs) -> None:  # ruff:ignore[unused-static-method-parameter]
         request.headers.add_header("Braket-Trackers", str(len(active_trackers())))
 
     #

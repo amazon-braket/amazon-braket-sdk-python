@@ -62,7 +62,7 @@ class _LocalJobContainer:
         self._container_name = self._start_container(self.image_uri, self._force_update)
         return self
 
-    def __exit__(self, exc_type, exc_val, exc_tb):  # ruff:ignore[missing-type-function-argument]
+    def __exit__(self, exc_type, exc_val, exc_tb):  # ruff:ignore[unannotated-parameter]
         """Stops and removes the local docker container."""
         self._end_session()
 
@@ -306,7 +306,7 @@ class _LocalJobContainer:
             self.run_log = _stream_output(process)
         except Exception as e:
             self.run_log = e
-            self._logger.exception(e)  # ruff:ignore[verbose-log-message]
+            self._logger.exception(e)  # ruff:ignore[redundant-exception-in-logging-message]
 
     def _end_session(self) -> None:
         """Stops and removes the local container."""

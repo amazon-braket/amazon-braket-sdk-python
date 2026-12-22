@@ -121,7 +121,7 @@ class Circuit:
             Instruction('operator': 'H', 'target': QubitSet(Qubit(1),))
         """
 
-        def method_from_subroutine(self, *args, **kwargs) -> SubroutineReturn:  # ruff:ignore[missing-type-function-argument]
+        def method_from_subroutine(self, *args, **kwargs) -> SubroutineReturn:  # ruff:ignore[unannotated-parameter]
             return self.add(func, *args, **kwargs)
 
         function_name = func.__name__
