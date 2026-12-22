@@ -13,7 +13,6 @@
 
 from __future__ import annotations
 
-import contextlib
 from collections.abc import Sequence
 from functools import singledispatchmethod
 from importlib.metadata import entry_points
@@ -234,15 +233,8 @@ class LocalSimulator(Device):
                 arn=task.id, shots=task_shots, is_job_task=False, device=_LOCAL_SIMULATOR_DEVICE
             )
         )
-        execution_duration = elapsed_ms
-        with contextlib.suppress(AttributeError):
-            execution_duration = (
-                result.additional_metadata.simulatorMetadata.executionDuration or elapsed_ms
-            )
         broadcast_event(
-            _TaskCompletionEvent(
-                arn=task.id, execution_duration=execution_duration, status=task.state()
-            )
+            _TaskCompletionEvent(arn=task.id, execution_duration=elapsed_ms, status=task.state())
         )
 
     @property
