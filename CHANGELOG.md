@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.129.0 (2026-12-23)
+
+### Features
+
+ * Track local simulator tasks
+
 ## v1.128.2 (2026-11-23)
 
 ### Bug Fixes and Other Changes
