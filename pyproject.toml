@@ -38,6 +38,7 @@ dependencies = [
     "openpulse",
     "openqasm3",
     "sympy",
+    "matplotlib",
 ]
 
 [project.optional-dependencies]
