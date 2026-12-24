@@ -13,10 +13,12 @@
 
 from __future__ import annotations
 
-import sys
+from collections.abc import Sequence
 from functools import singledispatchmethod
+from importlib.metadata import entry_points
 from itertools import repeat
 from os import cpu_count
+from time import perf_counter
 from typing import Any
 
 from braket.device_schema import DeviceActionType, DeviceCapabilities
@@ -47,11 +49,12 @@ from braket.tasks.local_quantum_task import LocalQuantumTask
 from braket.tasks.local_quantum_task_batch import LocalQuantumTaskBatch
 from braket.tasks.program_set_quantum_task_result import ProgramSetQuantumTaskResult
 from braket.tasks.quantum_task import TaskSpecification
-
-if sys.version_info.minor == 9:
-    from backports.entry_points_selectable import entry_points
-else:
-    from importlib.metadata import entry_points
+from braket.tracking.tracking_context import broadcast_event
+from braket.tracking.tracking_events import (
+    _LOCAL_SIMULATOR_DEVICE,
+    _TaskCompletionEvent,
+    _TaskCreationEvent,
+)
 
 _simulator_devices = {entry.name: entry for entry in entry_points(group="braket.simulators")}
 
@@ -127,15 +130,19 @@ class LocalSimulator(Device):
             task_specification = self._noise_model.apply(task_specification)
         payload = self._construct_payload(task_specification, inputs, shots)
         shots = shots if shots is not None else self._default_shots(task_specification)
+        start_time = perf_counter()
         result = self._delegate.run(payload, *args, shots=shots, **kwargs)
-        return LocalQuantumTask(
+        elapsed_ms = (perf_counter() - start_time) * 1000
+        task = LocalQuantumTask(
             self._to_result_object(result, task_specification=task_specification)
         )
+        self._track_task(task, shots, elapsed_ms)
+        return task
 
     def run_batch(
         self,
         task_specifications: TaskSpecification | list[TaskSpecification],
-        shots: int | None = 0,
+        shots: int | Sequence[int] | None = 0,
         max_parallel: int | None = None,
         inputs: dict[str, float] | list[dict[str, float]] | None = None,
         *args,
@@ -146,7 +153,8 @@ class LocalSimulator(Device):
         Args:
             task_specifications (TaskSpecification | list[TaskSpecification]):
                 Single instance or list of quantum task specification.
-            shots (int | None): The number of times to run the quantum task.
+            shots (int | Sequence[int] | None): The number of times to run each
+                quantum task. Per-task shot sequences are not supported by `LocalSimulator`.
                 Default: 0.
             max_parallel (int | None): The maximum number of quantum tasks to run  in parallel.
                 Default is the number of logical CPUs.
@@ -160,21 +168,24 @@ class LocalSimulator(Device):
         See Also:
             `braket.tasks.local_quantum_task_batch.LocalQuantumTaskBatch`
         """
+        if isinstance(shots, Sequence):
+            raise NotImplementedError("LocalSimulator.run_batch does not support per-task shots.")
         inputs = inputs or {}
-
-        if self._noise_model:
-            task_specifications = [
-                self._noise_model.apply(task_specification)
-                for task_specification in task_specifications
-            ]
-
-        if not max_parallel:
-            max_parallel = cpu_count()
 
         single_task = isinstance(
             task_specifications,
             Circuit | OpenQASMProgram | Problem | AnalogHamiltonianSimulation,
         )
+
+        if self._noise_model:
+            task_specifications = (
+                self._noise_model.apply(task_specifications)
+                if single_task
+                else [
+                    self._noise_model.apply(task_specification)
+                    for task_specification in task_specifications
+                ]
+            )
 
         single_input = isinstance(inputs, dict)
 
@@ -188,13 +199,10 @@ class LocalSimulator(Device):
 
         tasks_and_inputs = zip(task_specifications, inputs, strict=False)
 
-        if single_task and single_input:
-            tasks_and_inputs = [next(tasks_and_inputs)]
-        else:
-            tasks_and_inputs = list(tasks_and_inputs)
-
         payloads = []
-        for task_specification, input_map in tasks_and_inputs:
+        for task_specification, input_map in (
+            [next(tasks_and_inputs)] if single_task and single_input else list(tasks_and_inputs)
+        ):
             if isinstance(task_specification, Circuit):
                 param_names = {param.name for param in task_specification.parameters}
                 if unbounded_parameters := param_names - set(input_map.keys()):
@@ -203,10 +211,31 @@ class LocalSimulator(Device):
                     )
             payloads.append(self._construct_payload(task_specification, input_map, shots))
 
+        start_time = perf_counter()
         results = self._delegate.run_multiple(
-            payloads, *args, shots=shots, max_parallel=max_parallel, **kwargs
+            payloads, *args, shots=shots, max_parallel=max_parallel or cpu_count(), **kwargs
         )
-        return LocalQuantumTaskBatch([self._to_result_object(result) for result in results])
+        elapsed_ms = (perf_counter() - start_time) * 1000
+        batch = LocalQuantumTaskBatch([self._to_result_object(result) for result in results])
+        # Batch backends may omit per-task timings, so split the elapsed time evenly.
+        per_task_elapsed_ms = elapsed_ms / len(results) if results else 0
+        for result in batch.results():
+            self._track_task(LocalQuantumTask(result), shots or 0, per_task_elapsed_ms)
+        return batch
+
+    @staticmethod
+    def _track_task(task: LocalQuantumTask, shots: int, elapsed_ms: float) -> None:
+        result = task.result()
+        metadata = result.task_metadata
+        task_shots = getattr(metadata, "requestedShots", getattr(metadata, "shots", shots))
+        broadcast_event(
+            _TaskCreationEvent(
+                arn=task.id, shots=task_shots, is_job_task=False, device=_LOCAL_SIMULATOR_DEVICE
+            )
+        )
+        broadcast_event(
+            _TaskCompletionEvent(arn=task.id, execution_duration=elapsed_ms, status=task.state())
+        )
 
     @property
     def properties(self) -> DeviceCapabilities:
@@ -262,9 +291,6 @@ class LocalSimulator(Device):
             program = circuit.to_ir(ir_type=IRType.OPENQASM)
             program.inputs.update(inputs or {})
             return program
-        if DeviceActionType.JAQCD in simulator.properties.action:
-            validate_circuit_and_shots(circuit, shots)
-            return circuit.to_ir(ir_type=IRType.JAQCD)
         raise NotImplementedError(f"{type(simulator)} does not support qubit gate-based programs")
 
     @_construct_payload.register

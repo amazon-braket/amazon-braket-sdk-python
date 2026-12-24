@@ -34,7 +34,7 @@ class Waveform(ABC):
     """A waveform is a time-dependent envelope that can be used to emit signals on an output port
     or receive signals from an input port. As such, when transmitting signals to the qubit, a
     frame determines time at which the waveform envelope is emitted, its carrier frequency, and
-    it's phase offset. When capturing signals from a qubit, at minimum a frame determines the
+    its phase offset. When capturing signals from a qubit, at minimum a frame determines the
     time at which the signal is captured. See https://openqasm.com/language/openpulse.html#waveforms
     for more details.
     """
@@ -666,7 +666,7 @@ class ErfSquareWaveform(Waveform, Parameterizable):
 
 
 def _make_identifier_name() -> str:
-    return "".join([random.choice(string.ascii_letters) for _ in range(10)])  # noqa: S311
+    return "".join([random.choice(string.ascii_letters) for _ in range(10)])  # ruff:ignore[suspicious-non-cryptographic-random-usage]
 
 
 def _parse_waveform_from_calibration_schema(waveform: dict) -> Waveform:

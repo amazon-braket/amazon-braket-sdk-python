@@ -20,9 +20,14 @@ execution, AwsQuantumJob for hybrid job management, AwsSession for managing AWS
 connections, and DirectReservation for exclusive device access.
 """
 
-from braket.aws.aws_device import AwsDevice, AwsDeviceType  # noqa: F401
-from braket.aws.aws_quantum_job import AwsQuantumJob  # noqa: F401
-from braket.aws.aws_quantum_task import AwsQuantumTask  # noqa: F401
-from braket.aws.aws_quantum_task_batch import AwsQuantumTaskBatch  # noqa: F401
-from braket.aws.aws_session import AwsSession  # noqa: F401
-from braket.aws.direct_reservations import DirectReservation  # noqa: F401
+from braket.aws.aws_device import (  # ruff:ignore[unused-import]
+    AwsDevice,
+    AwsDeviceType,
+    DeviceStatusReason,
+    DeviceStatusReasonCode,
+)
+from braket.aws.aws_quantum_job import AwsQuantumJob  # ruff:ignore[unused-import]
+from braket.aws.aws_quantum_task import AwsQuantumTask  # ruff:ignore[unused-import]
+from braket.aws.aws_quantum_task_batch import AwsQuantumTaskBatch  # ruff:ignore[unused-import]
+from braket.aws.aws_session import AwsSession  # ruff:ignore[unused-import]
+from braket.aws.direct_reservations import DirectReservation  # ruff:ignore[unused-import]

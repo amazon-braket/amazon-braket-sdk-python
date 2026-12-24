@@ -125,8 +125,8 @@ def prepare_quantum_job(
 
         copy_checkpoints_from_job (str | None): A str that specifies the hybrid job ARN whose
             checkpoint you want to use in the current hybrid job. Specifying this value will copy
-            over the checkpoint data from `use_checkpoints_from_job`'s checkpoint_config s3Uri to
-            the current hybrid job's checkpoint_config s3Uri, making it available at
+            over the checkpoint data from `copy_checkpoints_from_job`'s checkpoint_config s3Uri
+            to the current hybrid job's checkpoint_config s3Uri, making it available at
             checkpoint_config.localPath during the hybrid job execution. Default: None
 
         checkpoint_config (CheckpointConfig | None): Configuration that specifies the location where
@@ -362,7 +362,7 @@ def _validate_entry_point(source_module_path: Path, entry_point: str) -> None:
         importlib.invalidate_caches()
         module = importlib.util.find_spec(importable, source_module_path.stem)
         if module is None:
-            raise AssertionError  # noqa: TRY301
+            raise AssertionError  # ruff:ignore[raise-within-try]
     except (ModuleNotFoundError, AssertionError) as e:
         raise ValueError(f"Entry point module was not found: {importable}") from e
     finally:

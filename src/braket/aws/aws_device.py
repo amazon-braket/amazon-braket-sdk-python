@@ -18,6 +18,8 @@ import json
 import os
 import urllib.request
 import warnings
+from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any, ClassVar
@@ -56,6 +58,56 @@ class AwsDeviceType(StrEnum):
 
     SIMULATOR = "SIMULATOR"
     QPU = "QPU"
+
+
+class DeviceStatusReasonCode(StrEnum):
+    """Reason codes for a device's current status, as listed in the API reference [1].
+
+    References:
+
+    [1] https://docs.aws.amazon.com/braket/latest/APIReference/API_DeviceStatusReason.html
+    """
+
+    OUTSIDE_AVAILABILITY_WINDOW = "OUTSIDE_AVAILABILITY_WINDOW"
+    MAINTENANCE = "MAINTENANCE"
+    RESERVATION = "RESERVATION"
+
+
+@dataclass(frozen=True)
+class DeviceStatusReason:
+    """Why a device is not ONLINE, when the service reports a specific reason [1], [2].
+
+    Attributes:
+        reason (str | DeviceStatusReasonCode): The reason code. Codes this version of the SDK
+            does not recognize are kept as plain strings, so newer service codes don't break it.
+        updated_at (datetime | None): When the reason was last updated.
+        started_at (datetime | None): When the reason took effect, if known.
+        estimated_end_at (datetime | None): When the reason is expected to end, if known.
+
+    References:
+
+    [1] https://docs.aws.amazon.com/braket/latest/APIReference/API_DeviceStatusReason.html
+
+    [2] https://docs.aws.amazon.com/braket/latest/developerguide/braket-task-when.html#braket-qpu-availability
+    """
+
+    reason: str | DeviceStatusReasonCode
+    updated_at: datetime | None = None
+    started_at: datetime | None = None
+    estimated_end_at: datetime | None = None
+
+    @classmethod
+    def _from_api(cls, status_reason: dict[str, Any]) -> DeviceStatusReason:
+        try:
+            reason = DeviceStatusReasonCode(status_reason["reason"])
+        except ValueError:
+            reason = status_reason["reason"]  # Codes newer than this SDK stay plain strings.
+        return cls(
+            reason=reason,
+            updated_at=status_reason.get("updatedAt"),
+            started_at=status_reason.get("startedAt"),
+            estimated_end_at=status_reason.get("estimatedEndAt"),
+        )
 
 
 class AwsDevice(Device):
@@ -114,6 +166,7 @@ class AwsDevice(Device):
         self._provider_name = None
         self._poll_interval_seconds = None
         self._type = None
+        self._status_reason = None
         self._aws_session = self._get_session_and_initialize(aws_session or AwsSession())
         self._ports = None
         self._frames = None
@@ -157,14 +210,14 @@ class AwsDevice(Device):
                 IR. If the IR supports inputs, the inputs will be updated with this value.
                 Default: {}.
             gate_definitions (dict[tuple[Gate, QubitSet], PulseSequence] | None): A
-                `dict[tuple[Gate, QubitSet], PulseSequence]]` for a user defined gate calibration.
+                `dict[tuple[Gate, QubitSet], PulseSequence]` for a user defined gate calibration.
                 The calibration is defined for a particular `Gate` on a particular `QubitSet`
                 and is represented by a `PulseSequence`.
                 Default: None.
             reservation_arn (str | None): The reservation ARN provided by Braket Direct
                 to reserve exclusive usage for the device to run the quantum task on.
-                Note: If you are creating tasks in a job that itself was created reservation ARN,
-                those tasks do not need to be created with the reservation ARN.
+                Note: If you are creating tasks in a job that itself was created with a
+                reservation ARN, those tasks do not need to be created with the reservation ARN.
                 Default: None.
             experimental_capabilities (str | None): Experimental capabilities
                 to enable for the quantum task. Supported values are "ALL" to enable all
@@ -204,7 +257,7 @@ class AwsDevice(Device):
 
         See Also:
             `braket.aws.aws_quantum_task.AwsQuantumTask.create()`
-        """  # noqa: E501
+        """  # ruff:ignore[line-too-long]
         if self._noise_model:
             task_specification = self._noise_model.apply(task_specification)
         return AwsQuantumTask.create(
@@ -233,7 +286,7 @@ class AwsDevice(Device):
         self,
         task_specifications: TaskSpecification | list[TaskSpecification],
         s3_destination_folder: AwsSession.S3DestinationFolder | None = None,
-        shots: int | None = None,
+        shots: int | Sequence[int] | None = None,
         max_parallel: int | None = None,
         max_connections: int = AwsQuantumTaskBatch.MAX_CONNECTIONS_DEFAULT,
         poll_timeout_seconds: float = AwsQuantumTask.DEFAULT_RESULTS_POLL_TIMEOUT,
@@ -254,8 +307,10 @@ class AwsDevice(Device):
             s3_destination_folder (S3DestinationFolder | None): The S3 location to
                 save the quantum tasks' results to. Default is `<default_bucket>/tasks` if evoked outside a
                 Braket Job, `<Job Bucket>/jobs/<job name>/tasks` if evoked inside a Braket Job.
-            shots (int | None): The number of times to run the circuit or annealing problem.
-                Default is 1000 for QPUs and 0 for simulators.
+            shots (int | Sequence[int] | None): The number of times to run each
+                circuit or annealing problem. If an integer, this value is used for every task.
+                If a sequence, each element is used for the corresponding task. Default is 1000
+                for QPUs and 0 for simulators.
             max_parallel (int | None): The maximum number of quantum tasks to run on AWS in parallel.
                 Batch creation will fail if this value is greater than the maximum allowed
                 concurrent quantum tasks on the device. Default: 10
@@ -270,13 +325,13 @@ class AwsDevice(Device):
                 passed along with the IR. If the IR supports inputs, the inputs will be updated
                 with this value. Default: {}.
             gate_definitions (dict[tuple[Gate, QubitSet], PulseSequence] | None): A
-                `dict[tuple[Gate, QubitSet], PulseSequence]]` for a user defined gate calibration.
+                `dict[tuple[Gate, QubitSet], PulseSequence]` for a user defined gate calibration.
                 The calibration is defined for a particular `Gate` on a particular `QubitSet`
                 and is represented by a `PulseSequence`. Default: None.
             reservation_arn (str | None): The reservation ARN provided by Braket Direct
                 to reserve exclusive usage for the device to run the quantum task on.
-                Note: If you are creating tasks in a job that itself was created reservation ARN,
-                those tasks do not need to be created with the reservation ARN.
+                Note: If you are creating tasks in a job that itself was created with a
+                reservation ARN, those tasks do not need to be created with the reservation ARN.
                 Default: None.
             experimental_capabilities (str | None): Experimental capabilities
                 to enable for the quantum task. Supported values are "ALL" to enable all
@@ -287,7 +342,7 @@ class AwsDevice(Device):
 
         See Also:
             `braket.aws.aws_quantum_task_batch.AwsQuantumTaskBatch`
-        """  # noqa: E501
+        """  # ruff:ignore[line-too-long]
         if self._noise_model:
             task_specifications = [
                 self._noise_model.apply(task_specification)
@@ -374,6 +429,8 @@ class AwsDevice(Device):
         metadata = session.get_device(self._arn)
         self._name = metadata.get("deviceName")
         self._status = metadata.get("deviceStatus")
+        status_reason = metadata.get("deviceStatusReason")
+        self._status_reason = DeviceStatusReason._from_api(status_reason) if status_reason else None
         self._type = AwsDeviceType(metadata.get("deviceType"))
         self._provider_name = metadata.get("providerName")
         try:
@@ -396,6 +453,13 @@ class AwsDevice(Device):
         self._ports = None
 
     @property
+    def status_reason(self) -> DeviceStatusReason | None:
+        """DeviceStatusReason | None: Why the device is not ONLINE, or `None` if the
+        service does not report a specific reason.
+        """
+        return self._status_reason
+
+    @property
     def type(self) -> str:
         """str: Return the device type"""
         return self._type
@@ -416,7 +480,7 @@ class AwsDevice(Device):
 
     @property
     def gate_calibrations(self) -> GateCalibrations | None:
-        """Calibration data for a QPU. Calibration data is shown for gates on particular gubits.
+        """Calibration data for a QPU. Calibration data is shown for gates on particular qubits.
         If a QPU does not expose these calibrations, None is returned.
 
         Returns:
@@ -494,6 +558,12 @@ class AwsDevice(Device):
 
         .. _amazon-braket-schemas-python: https://github.com/aws/amazon-braket-schemas-python
         """
+        if not self._properties:
+            warnings.warn(
+                "No device capabilities found;"
+                " please make sure you are using the latest version of amazon-braket-schemas.",
+                stacklevel=1,
+            )
         return self._properties
 
     @property
@@ -802,7 +872,7 @@ class AwsDevice(Device):
             and self.properties.pulse.nativeGateCalibrationsRef
         ):
             try:
-                with urllib.request.urlopen(  # noqa: S310
+                with urllib.request.urlopen(  # ruff:ignore[suspicious-url-open-usage]
                     self.properties.pulse.nativeGateCalibrationsRef.split("?")[0]
                 ) as f:
                     json_calibration_data = self._parse_calibration_json(
@@ -843,7 +913,7 @@ class AwsDevice(Device):
             structured data based on a mapping of `tuple[Gate, Qubit]` to its calibration represented as a
             `PulseSequence`.
 
-        """  # noqa: E501
+        """  # ruff:ignore[line-too-long]
         waveforms = self._parse_waveforms(calibration_data["waveforms"])
         parsed_calibration_data = {}
         for qubit_node in calibration_data["gates"]:

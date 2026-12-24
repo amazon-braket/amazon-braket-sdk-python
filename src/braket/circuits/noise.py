@@ -260,7 +260,7 @@ class SingleProbabilisticNoise(Noise, Parameterizable):
         }
 
 
-class SingleProbabilisticNoise_34(SingleProbabilisticNoise):  # noqa: N801
+class SingleProbabilisticNoise_34(SingleProbabilisticNoise):  # ruff:ignore[non-camel-case-class-name]
     """Class `SingleProbabilisticNoise` represents the Depolarizing and TwoQubitDephasing noise
     channels parameterized by a single probability.
     """
@@ -294,7 +294,7 @@ class SingleProbabilisticNoise_34(SingleProbabilisticNoise):  # noqa: N801
         )
 
 
-class SingleProbabilisticNoise_1516(SingleProbabilisticNoise):  # noqa: N801
+class SingleProbabilisticNoise_1516(SingleProbabilisticNoise):  # ruff:ignore[non-camel-case-class-name]
     """Class `SingleProbabilisticNoise` represents the TwoQubitDepolarizing noise channel
     parameterized by a single probability.
     """
@@ -478,7 +478,7 @@ class MultiQubitPauliNoise(Noise, Parameterizable):
 
 
 class PauliNoise(Noise, Parameterizable):
-    """Class `PauliNoise` represents the a single-qubit Pauli noise channel
+    """Class `PauliNoise` represents a single-qubit Pauli noise channel
     acting on one qubit. It is parameterized by three probabilities.
     """
 

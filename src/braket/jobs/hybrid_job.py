@@ -139,7 +139,7 @@ def hybrid_job(
 
         copy_checkpoints_from_job (str | None): A str that specifies the job ARN whose
             checkpoint you want to use in the current job. Specifying this value will copy
-            over the checkpoint data from `use_checkpoints_from_job`'s checkpoint_config
+            over the checkpoint data from `copy_checkpoints_from_job`'s checkpoint_config
             s3Uri to the current job's checkpoint_config s3Uri, making it available at
             checkpoint_config.localPath during the job execution. Default: `None`
 
@@ -413,7 +413,7 @@ class _IncludeModules:
         for module in self._modules:
             cloudpickle.register_pickle_by_value(module)
 
-    def __exit__(self, exc_type, exc_val, exc_tb):  # noqa: ANN001
+    def __exit__(self, exc_type, exc_val, exc_tb):  # ruff:ignore[unannotated-parameter]
         """Unregister included modules with cloudpickle to be pickled by value"""
         for module in self._modules:
             cloudpickle.unregister_pickle_by_value(module)
@@ -459,6 +459,7 @@ def _serialize_entry_point(
 
     return run_entry_point.format(
         serialized=serialized,
+        cloudpickle_version=cloudpickle.__version__,
         function_name=entry_point.__name__,
         data_format=data_format.name,
     )
@@ -563,7 +564,7 @@ def _process_input_data(input_data: dict) -> list[str]:
 def _create_job(job_args: dict[str, Any], local: bool = False) -> QuantumJob:
     """Create an AWS or Local hybrid job"""
     if local:
-        from braket.jobs.local import LocalQuantumJob  # noqa: PLC0415
+        from braket.jobs.local import LocalQuantumJob  # ruff:ignore[import-outside-top-level]
 
         for aws_only_arg in [
             "wait_until_complete",
@@ -576,6 +577,6 @@ def _create_job(job_args: dict[str, Any], local: bool = False) -> QuantumJob:
         ]:
             job_args.pop(aws_only_arg, None)
         return LocalQuantumJob.create(**job_args)
-    from braket.aws import AwsQuantumJob  # noqa: PLC0415
+    from braket.aws import AwsQuantumJob  # ruff:ignore[import-outside-top-level]
 
     return AwsQuantumJob.create(**job_args)

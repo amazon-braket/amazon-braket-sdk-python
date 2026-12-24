@@ -167,8 +167,8 @@ class PauliString:
     def dot(self, other: PauliString, inplace: bool = False) -> PauliString:
         """Right multiplies this Pauli string with the argument.
 
-        Returns the result of multiplying the current circuit by the argument on its right. For
-        example, if called on `-XYZ` with argument `ZYX`, then `YIY` is the result. In-place
+        Returns the result of multiplying the current Pauli string by the argument on its right. For
+        example, if called on `-XYZ` with argument `ZYX`, then `-YIY` is the result. In-place
         computation is off by default.
 
         Args:
@@ -176,7 +176,7 @@ class PauliString:
             inplace (bool): If `True`, `self` is updated to hold the product.
 
         Returns:
-            PauliString: The resultant circuit from right multiplying `self` with `other`.
+            PauliString: The resultant Pauli string from right multiplying `self` with `other`.
 
         Raises:
             ValueError: If the lengths of the Pauli strings being multiplied differ.
@@ -220,13 +220,13 @@ class PauliString:
     def __mul__(self, other: PauliString) -> PauliString:
         """Right multiplication operator overload using `dot()`.
 
-        Returns the result of multiplying the current circuit by the argument on its right.
+        Returns the result of multiplying the current Pauli string by the argument on its right.
 
         Args:
             other (PauliString): The right multiplicand.
 
         Returns:
-            PauliString: The resultant circuit from right multiplying `self` with `other`.
+            PauliString: The resultant Pauli string from right multiplying `self` with `other`.
 
         Raises:
             ValueError: If the lengths of the Pauli strings being multiplied differ.
@@ -234,6 +234,8 @@ class PauliString:
         See Also:
             `braket.quantum_information.PauliString.dot()`
         """
+        if not isinstance(other, PauliString):
+            return NotImplemented
         return self.dot(other)
 
     def __imul__(self, other: PauliString) -> PauliString:
@@ -245,7 +247,7 @@ class PauliString:
             other (PauliString): The right multiplicand.
 
         Returns:
-            PauliString: The resultant circuit from right multiplying `self` with `other`.
+            PauliString: The resultant Pauli string from right multiplying `self` with `other`.
 
         Raises:
             ValueError: If the lengths of the Pauli strings being multiplied differ.
@@ -254,6 +256,59 @@ class PauliString:
             `braket.quantum_information.PauliString.dot()`
         """
         return self.dot(other, inplace=True)
+
+    def __add__(self, other: PauliString | str):
+        """Operator overload for addition with another Pauli string.
+
+        Args:
+            other (PauliString | str): The Pauli string to add.
+
+        Returns:
+            PauliSum: The sum containing both Pauli strings.
+        """
+        if not isinstance(other, (PauliString, str)):
+            return NotImplemented
+        from braket.quantum_information.pauli_sum import (  # ruff:ignore[import-outside-top-level]
+            PauliSum,
+        )
+
+        return PauliSum([(1, self), (1, other)])
+
+    def __radd__(self, other: PauliString | str):
+        """Operator overload for reverse addition with another Pauli string.
+
+        Args:
+            other (PauliString | str): The Pauli string to add.
+
+        Returns:
+            PauliSum: The sum containing both Pauli strings.
+        """
+        if not isinstance(other, (PauliString, str)):
+            return NotImplemented
+        from braket.quantum_information.pauli_sum import (  # ruff:ignore[import-outside-top-level]
+            PauliSum,
+        )
+
+        return PauliSum([(1, other), (1, self)])
+
+    def commutes_with(self, other: PauliString | str) -> bool:
+        """Returns whether this Pauli string commutes with another Pauli string.
+
+        Args:
+            other (PauliString | str): The Pauli string to check against.
+
+        Returns:
+            bool: Whether the Pauli strings commute.
+        """
+        other_pauli = PauliString(other)
+        anticommuting_factors = 0
+        qubit_count = max(self._qubit_count, other_pauli._qubit_count)
+        for qubit in range(qubit_count):
+            left_factor = self[qubit] if qubit < self._qubit_count else 0
+            right_factor = other_pauli[qubit] if qubit < other_pauli._qubit_count else 0
+            if left_factor and right_factor and left_factor != right_factor:
+                anticommuting_factors += 1
+        return anticommuting_factors % 2 == 0
 
     def power(self, n: int, inplace: bool = False) -> PauliString:
         """Composes Pauli string with itself n times.
@@ -268,7 +323,7 @@ class PauliString:
             inverse (recall Pauli operators are involutory).
 
         Raises:
-            ValueError: If `n` isn't a plain Python `int`.
+            TypeError: If `n` isn't a plain Python `int`.
         """
         if not isinstance(n, int):
             raise TypeError("Must be raised to integer power")
@@ -306,7 +361,7 @@ class PauliString:
             inverse (recall Pauli operators are involutory).
 
         Raises:
-            ValueError: If `n` isn't a plain Python `int`.
+            TypeError: If `n` isn't a plain Python `int`.
 
         See Also:
             `braket.quantum_information.PauliString.power()`
@@ -327,7 +382,7 @@ class PauliString:
             inverse (recall Pauli operators are involutory).
 
         Raises:
-            ValueError: If `n` isn't a plain Python `int`.
+            TypeError: If `n` isn't a plain Python `int`.
 
         See Also:
             `braket.quantum_information.PauliString.power()`

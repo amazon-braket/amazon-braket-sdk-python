@@ -15,7 +15,7 @@ import io
 import json
 import os
 import textwrap
-from datetime import datetime
+from datetime import UTC, datetime
 from unittest.mock import Mock, PropertyMock, patch
 from urllib.error import URLError
 
@@ -32,13 +32,18 @@ from common_test_utils import (
     RIGETTI_ARN,
     RIGETTI_REGION,
     SV1_ARN,
-    TN1_ARN,
     run_and_assert,
     run_batch_and_assert,
 )
 from jsonschema import validate
 
-from braket.aws import AwsDevice, AwsDeviceType, AwsQuantumTask
+from braket.aws import (
+    AwsDevice,
+    AwsDeviceType,
+    AwsQuantumTask,
+    DeviceStatusReason,
+    DeviceStatusReasonCode,
+)
 from braket.aws.queue_information import QueueDepthInfo, QueueType
 from braket.circuits import Circuit, FreeParameter, Gate, Noise, QubitSet
 from braket.circuits.gate_calibrations import GateCalibrations
@@ -676,6 +681,54 @@ def test_regional_device_raises_error(
         aws_session.get_device.assert_called_once()
 
 
+def test_device_status_reason(arn):
+    mock_session = Mock()
+    mock_session.region = RIGETTI_REGION
+    started_at = datetime(2026, 11, 1, 18, 0, tzinfo=UTC)
+    estimated_end_at = datetime(2026, 11, 2, 2, 0, tzinfo=UTC)
+    updated_at = datetime(2026, 11, 1, 18, 5, tzinfo=UTC)
+    mock_session.get_device.return_value = {
+        **MOCK_GATE_MODEL_QPU_1,
+        "deviceStatus": "PAUSED",
+        "deviceStatusReason": {
+            "reason": "OUTSIDE_AVAILABILITY_WINDOW",
+            "startedAt": started_at,
+            "estimatedEndAt": estimated_end_at,
+            "updatedAt": updated_at,
+        },
+    }
+    device = AwsDevice(arn, mock_session)
+    assert device.status == "PAUSED"
+    assert device.status_reason == DeviceStatusReason(
+        reason=DeviceStatusReasonCode.OUTSIDE_AVAILABILITY_WINDOW,
+        updated_at=updated_at,
+        started_at=started_at,
+        estimated_end_at=estimated_end_at,
+    )
+    assert isinstance(device.status_reason.reason, DeviceStatusReasonCode)
+    assert not device.is_available
+
+    mock_session.get_device.return_value = {
+        **MOCK_GATE_MODEL_QPU_1,
+        "deviceStatusReason": {"reason": "MAINTENANCE", "updatedAt": updated_at},
+    }
+    device.refresh_metadata()
+    assert device.status_reason == DeviceStatusReason(reason="MAINTENANCE", updated_at=updated_at)
+    assert device.status_reason.reason is DeviceStatusReasonCode.MAINTENANCE
+
+    mock_session.get_device.return_value = {
+        **MOCK_GATE_MODEL_QPU_1,
+        "deviceStatusReason": {"reason": "SOME_FUTURE_REASON", "updatedAt": updated_at},
+    }
+    device.refresh_metadata()
+    assert device.status_reason.reason == "SOME_FUTURE_REASON"
+    assert not isinstance(device.status_reason.reason, DeviceStatusReasonCode)
+
+    mock_session.get_device.return_value = MOCK_GATE_MODEL_QPU_2
+    device.refresh_metadata()
+    assert device.status_reason is None
+
+
 def test_device_refresh_metadata(arn):
     mock_session = Mock()
     mock_session.get_device.return_value = MOCK_GATE_MODEL_QPU_1
@@ -694,7 +747,8 @@ def test_get_device_invalid_capabilities(arn):
     mock_session.region = RIGETTI_REGION
     device = AwsDevice(arn, mock_session)
     assert device is not None
-    assert device.properties is None
+    with pytest.warns(UserWarning):
+        assert device.properties is None
 
 
 MOCK_PULSE_MODEL_QPU_PULSE_CAPABILITIES_JSON_1 = {
@@ -977,7 +1031,7 @@ def test_device_simulator_not_found():
             "Error": {
                 "Code": "ResourceNotFoundException",
                 "Message": (
-                    "Braket device 'arn:aws:braket:::device/quantum-simulator/amazon/tn1' "
+                    "Braket device 'arn:aws:braket:::device/quantum-simulator/amazon/dm1' "
                     "not found in us-west-1. You can find a list of all supported device "
                     "ARNs and the regions in which they are available in the documentation: "
                     "https://docs.aws.amazon.com/braket/latest/developerguide/braket-devices.html"
@@ -1001,7 +1055,7 @@ def test_device_qpu_not_found(mock_copy_session):
             "Error": {
                 "Code": "ResourceNotFoundException",
                 "Message": (
-                    "Braket device 'arn:aws:braket:::device/quantum-simulator/amazon/tn1' "
+                    "Braket device 'arn:aws:braket:::device/quantum-simulator/amazon/dm1' "
                     "not found in us-west-1. You can find a list of all supported device "
                     "ARNs and the regions in which they are available in the documentation: "
                     "https://docs.aws.amazon.com/braket/latest/developerguide/braket-devices.html"
@@ -1025,7 +1079,7 @@ def test_device_qpu_exception(mock_copy_session):
                 "Error": {
                     "Code": "ResourceNotFoundException",
                     "Message": (
-                        "Braket device 'arn:aws:braket:::device/quantum-simulator/amazon/tn1' "
+                        "Braket device 'arn:aws:braket:::device/quantum-simulator/amazon/dm1' "
                         "not found in us-west-1. You can find a list of all supported device "
                         "ARNs and the regions in which they are available in the documentation: "
                         "https://docs.aws.amazon.com/braket/latest/developerguide/braket-"
@@ -1613,6 +1667,29 @@ def test_run_batch_with_shots(
 @patch("braket.aws.aws_session.boto3.Session")
 @patch("braket.aws.aws_session.AwsSession")
 @patch("braket.aws.aws_quantum_task.AwsQuantumTask.create")
+def test_run_batch_with_shot_sequence(
+    aws_quantum_task_mock,
+    aws_session_mock,
+    boto_session_mock,
+    device,
+):
+    task_mock = Mock()
+    task_mock.state.return_value = "COMPLETED"
+    aws_quantum_task_mock.return_value = task_mock
+
+    shots = [10, 20, 30]
+    device("arn:aws:braket:::device/quantum-simulator/amazon/sim").run_batch(
+        [Circuit().h(0), Circuit().x(0), Circuit().y(0)],
+        shots=shots,
+        max_parallel=1,
+    )
+
+    assert [call.args[4] for call in aws_quantum_task_mock.call_args_list] == shots
+
+
+@patch("braket.aws.aws_session.boto3.Session")
+@patch("braket.aws.aws_session.AwsSession")
+@patch("braket.aws.aws_quantum_task.AwsQuantumTask.create")
 def test_run_batch_with_max_parallel_and_kwargs(
     aws_quantum_task_mock,
     aws_session_mock,
@@ -1851,7 +1928,7 @@ def test_get_devices_simulators_only(mock_copy_session, aws_session):
     session_for_region.get_device.side_effect = ValueError("should not be reachable")
     mock_copy_session.return_value = session_for_region
     results = AwsDevice.get_devices(
-        arns=[SV1_ARN, TN1_ARN],
+        arns=[SV1_ARN, DM1_ARN],
         types=["SIMULATOR"],
         provider_names=["Amazon Braket"],
         statuses=["ONLINE"],

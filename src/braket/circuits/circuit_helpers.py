@@ -23,7 +23,7 @@ def validate_circuit_and_shots(circuit: Circuit, shots: int) -> None:
 
     Raises:
         ValueError: If circuit has no instructions; if circuit has a non-gphase instruction; if no
-            result types specified for circuit and `shots=0`. See `braket.circuit.result_types`;
+            result types specified for circuit and `shots=0`. See `braket.circuits.result_types`;
             if circuit has observables that cannot be simultaneously measured and `shots>0`;
             or, if `StateVector` or `Amplitude` are specified as result types when `shots>0`.
     """
@@ -40,7 +40,7 @@ def validate_circuit_and_shots(circuit: Circuit, shots: int) -> None:
             raise ValueError("Observables cannot be sampled simultaneously")
         for rt in circuit.result_types:
             if isinstance(rt, ResultType.Amplitude | ResultType.StateVector):
-                raise ValueError("StateVector or Amplitude cannot be specified when shots>0")  # noqa: TRY004
+                raise ValueError("StateVector or Amplitude cannot be specified when shots>0")  # ruff:ignore[type-check-without-type-error]
             if isinstance(rt, ResultType.Probability):
                 num_qubits = len(rt.target) or circuit.qubit_count
                 if num_qubits > 40:
