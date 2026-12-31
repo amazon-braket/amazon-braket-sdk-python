@@ -318,7 +318,7 @@ class GraphicalCircuitDiagram(CircuitDiagram):
                 and isinstance(item.operator, Gate)
                 and item.operator.name == "GPhase"
             ):
-                angle = item.operator.angle
+                angle = getattr(item.operator, "angle", 0)
                 text = f"{angle:.2f}" if isinstance(angle, float) else str(angle)
                 elements.append(
                     GlobalPhaseLabel(col=col, label=cls.GLOBAL_PHASE_LABEL.format(text))
