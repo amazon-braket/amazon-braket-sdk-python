@@ -19,8 +19,11 @@ Since graphical output cannot be compared as strings we verify:
   - _compute_layout() produces the correct layout primitives
 """
 
+import dataclasses
+
 import numpy as np
 import pytest
+from matplotlib.colors import to_hex
 from matplotlib.figure import Figure
 
 from braket.circuits import Circuit, FreeParameter, Gate, Instruction, Noise, Observable, Operator
@@ -353,13 +356,13 @@ def test_ignore_non_gates():
 def test_single_qubit_result_types_target_none():
     layout = _layout(Circuit().h(0).probability())
     gate_labels = _gate_labels(layout)
-    assert "Probability" in gate_labels
+    assert "Pr" in gate_labels
 
 
 def test_result_types_target_none():
     layout = _layout(Circuit().h(0).h(100).probability())
     gate_labels = _gate_labels(layout)
-    assert gate_labels.count("Probability") == 2
+    assert gate_labels.count("Pr") == 2
 
 
 def test_result_types_target_some():
@@ -372,7 +375,7 @@ def test_result_types_target_some():
     )
     layout = _layout(circ)
     gate_labels = _gate_labels(layout)
-    assert any("Expectation" in g for g in gate_labels)
+    assert any(g.startswith("E[") for g in gate_labels)
 
 
 def test_additional_result_types():
@@ -394,8 +397,8 @@ def test_multiple_result_types():
     )
     layout = _layout(circ)
     gate_labels = _gate_labels(layout)
-    assert any("Variance" in g for g in gate_labels)
-    assert any("Expectation" in g for g in gate_labels)
+    assert any(g.startswith("Var[") for g in gate_labels)
+    assert any(g.startswith("E[") for g in gate_labels)
     assert any("Sample" in g for g in gate_labels)
 
 
@@ -765,3 +768,120 @@ def test_draw_elements_ignores_unknown_element():
     )
     fig = MatplotlibCircuitDiagram._render_layout(layout)
     assert isinstance(fig, Figure)
+
+
+def test_result_type_labels_default_and_override():
+    short = MatplotlibCircuitDiagram._short_label
+    assert short("Expectation(Z)") == "E[Z]"
+    assert short("Variance(Z@Y)") == "Var[Z@Y]"
+    assert short("Probability") == "Pr"
+    assert short("Sample(Z)") == "Sample(Z)"
+    assert short("Amplitude(01)") == "Amplitude(01)"
+    assert short("AdjointGradient(Z)") == "AdjointGradient(Z)"
+    assert short("StateVector") == "StateVector"
+    assert short("DensityMatrix") == "DensityMatrix"
+    assert short("Rx(0.25)") == "Rx(0.25)"
+
+    class Custom(MatplotlibCircuitDiagram):
+        EXPECTATION_LABEL = "Expectation({})"
+        SAMPLE_LABEL = "S[{}]"
+        STATE_VECTOR_LABEL = "|psi>"
+        ADJOINT_GRADIENT_LABEL = "Grad[{}]"
+
+    assert Custom._short_label("Expectation(Z)") == "Expectation(Z)"
+    assert Custom._short_label("Sample(Z)") == "S[Z]"
+    assert Custom._short_label("StateVector") == "|psi>"
+    assert Custom._short_label("AdjointGradient(Z)") == "Grad[Z]"
+    assert Custom._short_label("Probability") == "Pr"
+
+
+def test_verbatim_is_drawn_as_one_box():
+    circ = Circuit().h(0).add_verbatim_box(Circuit().h(0).cnot(0, 1)).h(1)
+    layout = _layout(circ)
+    ((start, end),) = MatplotlibCircuitDiagram._verbatim_ranges(layout)
+    assert start < end
+    assert MatplotlibCircuitDiagram._verbatim_edge_cols(layout) == {start, end}
+    _, widths = MatplotlibCircuitDiagram._compute_column_x(layout)
+    assert widths[start] == widths[end] == MatplotlibCircuitDiagram.VERBATIM_EDGE_WIDTH
+    fig = MatplotlibCircuitDiagram.build_diagram(circ)
+    texts = [t.get_text() for t in fig.axes[0].texts]
+    assert "VerbatimBox" in texts
+    assert "StartVerbatim" not in texts
+    assert "EndVerbatim" not in texts
+
+    class CustomLabel(MatplotlibCircuitDiagram):
+        VERBATIM_LABEL = "V"
+
+    texts = [t.get_text() for t in CustomLabel.build_diagram(circ).axes[0].texts]
+    assert "V" in texts
+    assert "VerbatimBox" not in texts
+
+    class NoLabel(MatplotlibCircuitDiagram):
+        VERBATIM_LABEL = ""
+
+    texts = [t.get_text() for t in NoLabel.build_diagram(circ).axes[0].texts]
+    assert "VerbatimBox" not in texts
+    assert "" not in texts
+
+
+def test_verbatim_inline_labels_only_first_qubit():
+    class Inline(MatplotlibCircuitDiagram):
+        VERBATIM_STYLE = "inline"
+
+    circ = Circuit().h(0).h(1).add_verbatim_box(Circuit().h(0).cnot(0, 1)).h(1)
+    assert Inline._verbatim_edge_cols(_layout(circ)) == set()
+    texts = [t.get_text() for t in Inline.build_diagram(circ).axes[0].texts]
+    assert texts.count("StartVerbatim") == 1
+    assert texts.count("EndVerbatim") == 1
+    assert "VerbatimBox" not in texts
+    dashed = [ln for ln in Inline.build_diagram(circ).axes[0].lines if ln.get_linestyle() == "--"]
+    assert len(dashed) == 4  # two double lines: one for the start, one for the end
+
+
+def test_verbatim_style_rejects_unknown_value():
+    class Bad(MatplotlibCircuitDiagram):
+        VERBATIM_STYLE = "nope"
+
+    with pytest.raises(ValueError, match="VERBATIM_STYLE"):
+        Bad.build_diagram(Circuit().h(0).add_verbatim_box(Circuit().h(0)))
+
+
+def test_background_and_label_colors_follow_subclass():
+    class Dark(MatplotlibCircuitDiagram):
+        BACKGROUND_COLOR = "#0B1021"
+        LABEL_COLOR = "#E8EAED"
+
+    fig = Dark.build_diagram(Circuit().h(0).cnot(0, 1))
+    assert to_hex(fig.get_facecolor()) == "#0b1021"
+    qubit_labels = [t for t in fig.axes[0].texts if t.get_text().startswith("q")]
+    assert qubit_labels
+    assert all(to_hex(t.get_color()) == "#e8eaed" for t in qubit_labels)
+
+
+def test_footer_items_wrap_between_names():
+    prefix = "Unassigned parameters: "
+    names = [f"theta_{i}" for i in range(12)]
+    lines = MatplotlibCircuitDiagram._wrap_items(prefix, names, max_chars=40)
+    assert len(lines) > 1
+    assert all(len(line) <= 40 for line in lines)
+    assert lines[0].startswith(prefix)
+    assert all(line.startswith(" " * len(prefix)) for line in lines[1:])
+    joined = " ".join(line.strip() for line in lines).removeprefix(prefix.strip()).strip()
+    assert joined == ", ".join(names)
+    assert MatplotlibCircuitDiagram._wrap_items(prefix, names, None) == [prefix + ", ".join(names)]
+
+
+def test_long_footers_wrap_in_figure():
+    # A short circuit with long footers: the circuit stays one row, the footers wrap.
+    layout = dataclasses.replace(
+        _layout(Circuit().h(0).cnot(0, 1)),
+        additional_result_types=[f"Amplitude({i:05b})" for i in range(12)],
+        unassigned_parameters=[f"theta_{i}" for i in range(30)],
+    )
+    texts = [t.get_text() for t in MatplotlibCircuitDiagram._render_layout(layout).axes[0].texts]
+    params = [t for t in texts if "theta_" in t]
+    results = [t for t in texts if "Amplitude(" in t]
+    assert len(params) > 1
+    assert len(results) > 1
+    assert params[0].startswith("Unassigned parameters: ")
+    assert results[0].startswith("Additional result types: ")
