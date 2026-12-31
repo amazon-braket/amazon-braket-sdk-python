@@ -858,6 +858,16 @@ def test_background_and_label_colors_follow_subclass():
     assert all(to_hex(t.get_color()) == "#e8eaed" for t in qubit_labels)
 
 
+def test_font_family_follows_subclass():
+    class Serif(MatplotlibCircuitDiagram):
+        FONT_FAMILY = "serif"
+
+    fig = Serif.build_diagram(Circuit().h(0).cnot(0, 1))
+    assert all(t.get_fontfamily() == ["serif"] for t in fig.axes[0].texts)
+    fig = MatplotlibCircuitDiagram.build_diagram(Circuit().h(0))
+    assert all(t.get_fontfamily() == ["monospace"] for t in fig.axes[0].texts)
+
+
 def test_footer_items_wrap_between_names():
     prefix = "Unassigned parameters: "
     names = [f"theta_{i}" for i in range(12)]

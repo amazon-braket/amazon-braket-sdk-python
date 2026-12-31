@@ -57,6 +57,8 @@ class MatplotlibCircuitDiagram(GraphicalCircuitDiagram):
     GATE_BOX_HEIGHT = 0.4
     GATE_BOX_MIN_WIDTH = 0.4
     GATE_BOX_PADDING = -0.1  # horizontal padding inside the box around the label
+    #: Font family for all text: a name, a list of names, or None to use matplotlib's rcParams.
+    FONT_FAMILY: str | list[str] | None = "monospace"
     GATE_FONT_SIZE = 10
     GATE_FILL_COLOR = "#D4E6F1"
     GATE_EDGE_COLOR = "black"
@@ -224,7 +226,7 @@ class MatplotlibCircuitDiagram(GraphicalCircuitDiagram):
                 ha="right",
                 va="center",
                 fontsize=cls.QUBIT_LABEL_FONT_SIZE,
-                fontfamily="monospace",
+                fontfamily=cls.FONT_FAMILY,
                 color=cls.LABEL_COLOR,
             )
 
@@ -254,7 +256,7 @@ class MatplotlibCircuitDiagram(GraphicalCircuitDiagram):
                     ha="center",
                     va="center",
                     fontsize=cls.MOMENT_LABEL_FONT_SIZE,
-                    fontfamily="monospace",
+                    fontfamily=cls.FONT_FAMILY,
                     color=cls.MOMENT_LABEL_COLOR,
                 )
 
@@ -364,7 +366,7 @@ class MatplotlibCircuitDiagram(GraphicalCircuitDiagram):
             ha="left",
             va="bottom",
             fontsize=cls.VERBATIM_LABEL_FONT_SIZE,
-            fontfamily="monospace",
+            fontfamily=cls.FONT_FAMILY,
             color=cls.VERBATIM_COLOR,
             zorder=4,
         )
@@ -428,7 +430,7 @@ class MatplotlibCircuitDiagram(GraphicalCircuitDiagram):
                 ha="left",
                 va="top",
                 fontsize=cls.FOOTER_FONT_SIZE,
-                fontfamily="monospace",
+                fontfamily=cls.FONT_FAMILY,
                 color=cls.FOOTER_COLOR,
             )
 
@@ -475,7 +477,7 @@ class MatplotlibCircuitDiagram(GraphicalCircuitDiagram):
             ha="center",
             va="center",
             fontsize=cls.GATE_FONT_SIZE,
-            fontfamily="monospace",
+            fontfamily=cls.FONT_FAMILY,
             color=cls.GATE_TEXT_COLOR,
             zorder=4,
         )
