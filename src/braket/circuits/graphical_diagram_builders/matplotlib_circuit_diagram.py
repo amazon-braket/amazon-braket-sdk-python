@@ -42,6 +42,9 @@ class MatplotlibCircuitDiagram(GraphicalCircuitDiagram):
     - Multi-qubit connections are vertical lines
     - SWAP gates are drawn as ``x`` markers
     - Barriers are hatched markers on each targeted qubit wire
+    - Verbatim blocks are one dashed box around the columns they enclose
+      (``VERBATIM_STYLE = "box"``), or the start and end markers drawn in place
+      on the first qubit with a double dashed line down to the others (``"inline"``)
     """
 
     # Layout parameters
@@ -83,6 +86,15 @@ class MatplotlibCircuitDiagram(GraphicalCircuitDiagram):
     BARRIER_WIDTH = 0.25  # horizontal width of the per-qubit barrier marker
     BARRIER_HEIGHT_FRAC = 0.6  # fraction of ROW_HEIGHT covered by the marker
     BARRIER_HATCH = "///"
+
+    # Verbatim style
+    VERBATIM_STYLE = "box"  # "box": dashed box around the block; "inline": markers in place
+    VERBATIM_LINE_GAP = 0.06  # "inline" only: space between the two dashed lines
+    VERBATIM_EDGE_WIDTH = 0.3  # width of the columns that hold the box's two edges
+    VERBATIM_COLOR = "#2E6F9E"
+    VERBATIM_LW = 1.2
+    VERBATIM_LABEL = "VerbatimBox"  # tag drawn above the box; set "" to hide it
+    VERBATIM_LABEL_FONT_SIZE = 8
 
     # Label style
     QUBIT_LABEL_FONT_SIZE = 11
@@ -143,8 +155,11 @@ class MatplotlibCircuitDiagram(GraphicalCircuitDiagram):
         """
         n_cols = max(layout.num_moments, 1)
         widths = [cls.COL_WIDTH] * n_cols
+        edge_cols = cls._verbatim_edge_cols(layout)
+        for col in edge_cols:
+            widths[col] = cls.VERBATIM_EDGE_WIDTH
         for elem in layout.elements:
-            if isinstance(elem, GateBox):
+            if isinstance(elem, GateBox) and elem.col not in edge_cols:
                 widths[elem.col] = max(
                     widths[elem.col], cls._gate_box_width(elem.label) + cls.COL_GAP
                 )
@@ -244,17 +259,114 @@ class MatplotlibCircuitDiagram(GraphicalCircuitDiagram):
 
     @classmethod
     def _draw_elements(cls, ax: Axes, layout: CircuitLayout, col_x: list[float]) -> None:
+        edge_cols, inline_cols, hidden_boxes = cls._verbatim_plan(layout)
         for elem in layout.elements:
+            x = col_x[elem.col]
             if isinstance(elem, GateBox):
-                cls._draw_gate_box(ax, elem, col_x[elem.col])
+                if elem.col not in edge_cols and (elem.col, elem.row) not in hidden_boxes:
+                    cls._draw_gate_box(ax, elem, x)
             elif isinstance(elem, ControlDot):
-                cls._draw_control_dot(ax, elem, col_x[elem.col])
+                cls._draw_control_dot(ax, elem, x)
             elif isinstance(elem, SwapMarker):
-                cls._draw_swap_marker(ax, elem, col_x[elem.col])
+                cls._draw_swap_marker(ax, elem, x)
             elif isinstance(elem, Connection):
-                cls._draw_connection(ax, elem, col_x[elem.col])
+                if elem.col in inline_cols:
+                    cls._draw_verbatim_line(ax, elem, x)
+                elif elem.col not in edge_cols:
+                    cls._draw_connection(ax, elem, x)
             elif isinstance(elem, BarrierMarker):
-                cls._draw_barrier(ax, elem, col_x[elem.col])
+                cls._draw_barrier(ax, elem, x)
+        cls._draw_verbatim_boxes(ax, layout, col_x)
+
+    @classmethod
+    def _verbatim_plan(
+        cls, layout: CircuitLayout
+    ) -> tuple[set[int], set[int], set[tuple[int, int]]]:
+        """Return the verbatim edge columns, inline columns and hidden ``(col, row)`` boxes.
+
+        In ``"box"`` mode the start and end columns are edges and draw no boxes. In
+        ``"inline"`` mode the markers draw only on their first row, and the connection
+        at their columns becomes a double dashed line.
+        """
+        if cls.VERBATIM_STYLE not in {"box", "inline"}:
+            raise ValueError("VERBATIM_STYLE must be 'box' or 'inline'")
+        if cls.VERBATIM_STYLE == "box":
+            return cls._verbatim_edge_cols(layout), set(), set()
+        names = {cls._short_label("StartVerbatim"), cls._short_label("EndVerbatim")}
+        markers = [e for e in layout.elements if isinstance(e, GateBox) and e.label in names]
+        first_row = min((e.row for e in markers), default=0)
+        hidden = {(e.col, e.row) for e in markers if e.row != first_row}
+        return set(), {e.col for e in markers}, hidden
+
+    @classmethod
+    def _draw_verbatim_boxes(cls, ax: Axes, layout: CircuitLayout, col_x: list[float]) -> None:
+        """Draw one dashed box per verbatim block when ``VERBATIM_STYLE`` is ``"box"``."""
+        if cls.VERBATIM_STYLE != "box":
+            return
+        for start_col, end_col in cls._verbatim_ranges(layout):
+            cls._draw_verbatim_box(ax, col_x[start_col], col_x[end_col], max(layout.num_qubits, 1))
+
+    @classmethod
+    def _verbatim_ranges(cls, layout: CircuitLayout) -> list[tuple[int, int]]:
+        """Return ``(start_col, end_col)`` for each verbatim block, in order."""
+        boxes = [e for e in layout.elements if isinstance(e, GateBox)]
+        starts = sorted({e.col for e in boxes if e.label == cls._short_label("StartVerbatim")})
+        ends = sorted({e.col for e in boxes if e.label == cls._short_label("EndVerbatim")})
+        return list(zip(starts, ends, strict=False))
+
+    @classmethod
+    def _verbatim_edge_cols(cls, layout: CircuitLayout) -> set[int]:
+        """Columns that only hold a box edge. Empty unless drawn as a box."""
+        if cls.VERBATIM_STYLE != "box":
+            return set()
+        return {col for pair in cls._verbatim_ranges(layout) for col in pair}
+
+    @classmethod
+    def _draw_verbatim_line(cls, ax: Axes, elem: Connection, x: float) -> None:
+        """Draw an inline verbatim marker's line as two parallel dashed lines."""
+        y_start = -elem.row_start * cls.ROW_HEIGHT
+        y_end = -elem.row_end * cls.ROW_HEIGHT
+        for dx in (-cls.VERBATIM_LINE_GAP / 2, cls.VERBATIM_LINE_GAP / 2):
+            ax.plot(
+                [x + dx, x + dx],
+                [y_start, y_end],
+                color=cls.CONNECTION_COLOR,
+                lw=cls.CONNECTION_LW * 0.7,
+                linestyle="--",
+                zorder=2,
+            )
+
+    @classmethod
+    def _draw_verbatim_box(cls, ax: Axes, x_start: float, x_end: float, n_rows: int) -> None:
+        """Draw one dashed box around a verbatim block, across every qubit row."""
+        top = cls.ROW_HEIGHT * 0.5
+        bottom = -(n_rows - 1) * cls.ROW_HEIGHT - cls.ROW_HEIGHT * 0.5
+        ax.add_patch(
+            mpatches.FancyBboxPatch(
+                (x_start, bottom),
+                x_end - x_start,
+                top - bottom,
+                boxstyle=mpatches.BoxStyle.Round(pad=0.0, rounding_size=0.08),
+                facecolor="none",
+                edgecolor=cls.VERBATIM_COLOR,
+                linewidth=cls.VERBATIM_LW,
+                linestyle="--",
+                zorder=1,
+            )
+        )
+        if not cls.VERBATIM_LABEL:
+            return
+        ax.text(
+            x_start + 0.2,
+            top + 0.03,
+            cls.VERBATIM_LABEL,
+            ha="left",
+            va="bottom",
+            fontsize=cls.VERBATIM_LABEL_FONT_SIZE,
+            fontfamily="monospace",
+            color=cls.VERBATIM_COLOR,
+            zorder=4,
+        )
 
     @classmethod
     def _build_footer_lines(cls, layout: CircuitLayout) -> list[str]:
