@@ -195,7 +195,8 @@ class MatplotlibCircuitDiagram(GraphicalCircuitDiagram):
 
         cls._draw_elements(ax, layout, col_x)
 
-        footer_lines = cls._build_footer_lines(layout)
+        footer_width = right_wire + 0.5 - left_wire  # the footer's share of the x axis
+        footer_lines = cls._build_footer_lines(layout, max_width=footer_width)
         if footer_lines:
             cls._draw_footer(ax, footer_lines, left_wire, label_y_bottom)
 
@@ -369,17 +370,50 @@ class MatplotlibCircuitDiagram(GraphicalCircuitDiagram):
         )
 
     @classmethod
-    def _build_footer_lines(cls, layout: CircuitLayout) -> list[str]:
+    def _build_footer_lines(
+        cls, layout: CircuitLayout, max_width: float | None = None
+    ) -> list[str]:
+        """Return the footer text, one entry per drawn line.
+
+        The additional-result-type and unassigned-parameter lists wrap to
+        ``max_width`` (axis units), breaking only between items. ``None`` keeps
+        each list on one line.
+        """
         footer_lines: list[str] = []
         if layout.global_phase:
             footer_lines.append(f"Global phase: {layout.global_phase}")
+        max_chars = (
+            None if max_width is None else max(40, int(max_width / (cls.FOOTER_FONT_SIZE * 0.012)))
+        )
         if layout.additional_result_types:
-            footer_lines.append(
-                f"Additional result types: {', '.join(layout.additional_result_types)}"
+            footer_lines.extend(
+                cls._wrap_items(
+                    "Additional result types: ", layout.additional_result_types, max_chars
+                )
             )
         if layout.unassigned_parameters:
-            footer_lines.append(f"Unassigned parameters: {', '.join(layout.unassigned_parameters)}")
+            footer_lines.extend(
+                cls._wrap_items("Unassigned parameters: ", layout.unassigned_parameters, max_chars)
+            )
         return footer_lines
+
+    @staticmethod
+    def _wrap_items(prefix: str, items: list[str], max_chars: int | None) -> list[str]:
+        """Join *items* after *prefix*, starting a new, indented line when one is full."""
+        lines: list[str] = []
+        line = prefix
+        indent = " " * len(prefix)
+        for i, item in enumerate(items):
+            piece = item + ("," if i < len(items) - 1 else "")
+            start = line in {prefix, indent}
+            candidate = line + ("" if start else " ") + piece
+            if max_chars is not None and not start and len(candidate) > max_chars:
+                lines.append(line)
+                line = indent + piece
+            else:
+                line = candidate
+        lines.append(line)
+        return lines
 
     @classmethod
     def _draw_footer(
