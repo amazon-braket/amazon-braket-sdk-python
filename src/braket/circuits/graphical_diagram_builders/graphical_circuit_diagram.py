@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import re
 from abc import abstractmethod
 from functools import reduce
 
@@ -47,7 +48,36 @@ class GraphicalCircuitDiagram(CircuitDiagram):
     The layout-computation pipeline mirrors
     ``TextCircuitDiagram._build()`` so that maintainers familiar with
     the text path can follow along easily.
+
+    Result-type labels come from class attributes named ``<NAME>_LABEL``, where ``<NAME>`` is
+    the result type name in upper snake case (``AdjointGradient`` -> ``ADJOINT_GRADIENT_LABEL``).
+    ``{}`` stands for the observable, state or other argument, so ``VARIANCE_LABEL = "Var[{}]"``
+    draws ``Variance(Z)`` as ``Var[Z]``. A name with no matching attribute is drawn unchanged.
+    Set the attribute in a subclass to change a label::
+
+        class MyDiagram(MatplotlibCircuitDiagram):
+            SAMPLE_LABEL = "S[{}]"
     """
+
+    EXPECTATION_LABEL = "E[{}]"
+    VARIANCE_LABEL = "Var[{}]"
+    SAMPLE_LABEL = "Sample({})"
+    PROBABILITY_LABEL = "Pr"
+    AMPLITUDE_LABEL = "Amplitude({})"
+    ADJOINT_GRADIENT_LABEL = "AdjointGradient({})"
+    STATE_VECTOR_LABEL = "StateVector"
+    DENSITY_MATRIX_LABEL = "DensityMatrix"
+    RESULT_COLUMN_LABEL = "Result Types"
+
+    @classmethod
+    def _short_label(cls, label: str) -> str:
+        """Return the label as it is drawn."""
+        match = re.fullmatch(r"(\w+)(?:\((.*)\))?", label)
+        if not match:
+            return label
+        name = re.sub(r"(?<!^)(?=[A-Z])", "_", match[1]).upper()
+        template = getattr(cls, f"{name}_LABEL", None)
+        return template.format(match[2] or "") if isinstance(template, str) else label
 
     @classmethod
     @abstractmethod
@@ -99,7 +129,7 @@ class GraphicalCircuitDiagram(CircuitDiagram):
                 cls._compute_column_elements(
                     col, circuit_qubits, qubit_index, grouping[1], global_phase, elements
                 )
-                moment_labels.append("Result Types")
+                moment_labels.append(cls.RESULT_COLUMN_LABEL)
                 col += 1
 
         # --- unassigned parameters ---
@@ -136,7 +166,6 @@ class GraphicalCircuitDiagram(CircuitDiagram):
         emits dataclass primitives instead of characters.
         """
         symbols: dict[Qubit, str | None] = dict.fromkeys(circuit_qubits)
-        connections: dict[Qubit, str] = dict.fromkeys(circuit_qubits, "none")
 
         # Track per-item qubit ranges for emitting separate Connection elements
         item_qubit_ranges: list[tuple[int, int]] = []
@@ -146,10 +175,9 @@ class GraphicalCircuitDiagram(CircuitDiagram):
                 target_qubits,
                 control_qubits,
                 qubits,
-                connections,
                 ascii_symbols,
                 map_control_qubit_states,
-            ) = cls._build_parameters(circuit_qubits, item, connections)
+            ) = cls._build_parameters(circuit_qubits, item)
 
             # Record this item's qubit span for connection drawing
             if len(qubits) > 1:
@@ -233,7 +261,7 @@ class GraphicalCircuitDiagram(CircuitDiagram):
             elif symbol == "SWAP":
                 elements.append(SwapMarker(col=col, row=row))
             elif symbol != "||":
-                elements.append(GateBox(col=col, row=row, label=symbol))
+                elements.append(GateBox(col=col, row=row, label=cls._short_label(symbol)))
 
     @classmethod
     def _emit_barrier_elements(
@@ -267,7 +295,6 @@ class GraphicalCircuitDiagram(CircuitDiagram):
         cls,
         circuit_qubits: QubitSet,
         item: ResultType | Instruction,
-        connections: dict[Qubit, str],
     ) -> tuple:
         map_control_qubit_states: dict = {}
 
@@ -276,14 +303,12 @@ class GraphicalCircuitDiagram(CircuitDiagram):
             control_qubits = QubitSet()
             qubits = circuit_qubits
             ascii_symbols = [item.ascii_symbols[0]] * len(qubits)
-            cls._update_connections(qubits, connections)
         elif isinstance(item, Instruction) and isinstance(item.operator, CompilerDirective):
             if item.operator.name == "Barrier":
                 if not item.target:
                     target_qubits = circuit_qubits
                     qubits = circuit_qubits
                     ascii_symbols = [item.ascii_symbols[0]] * len(circuit_qubits)
-                    cls._update_connections(circuit_qubits, connections)
                 else:
                     target_qubits = item.target
                     qubits = target_qubits
@@ -294,7 +319,6 @@ class GraphicalCircuitDiagram(CircuitDiagram):
                 control_qubits = QubitSet()
                 qubits = circuit_qubits
                 ascii_symbols = [item.ascii_symbols[0]] * len(qubits)
-                cls._update_connections(qubits, connections)
         elif (
             isinstance(item, Instruction)
             and isinstance(item.operator, Gate)
@@ -317,20 +341,11 @@ class GraphicalCircuitDiagram(CircuitDiagram):
             target_and_control = target_qubits.union(control_qubits)
             qubits = QubitSet(range(min(target_and_control), max(target_and_control) + 1))
             ascii_symbols = item.ascii_symbols
-            cls._update_connections(qubits, connections)
 
         return (
             target_qubits,
             control_qubits,
             qubits,
-            connections,
             ascii_symbols,
             map_control_qubit_states,
         )
-
-    @staticmethod
-    def _update_connections(qubits: QubitSet, connections: dict[Qubit, str]) -> None:
-        if len(qubits) > 1:
-            connections |= dict.fromkeys(qubits[1:-1], "both")
-            connections[qubits[-1]] = "above"
-            connections[qubits[0]] = "below"

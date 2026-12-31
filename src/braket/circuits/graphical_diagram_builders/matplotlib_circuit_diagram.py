@@ -45,19 +45,26 @@ class MatplotlibCircuitDiagram(GraphicalCircuitDiagram):
     """
 
     # Layout parameters
-    COL_WIDTH = 1.4  # default/minimum column width, used as a lower bound
-    COL_GAP = 0.2  # horizontal gap between adjacent column boxes
+    COL_WIDTH = 0.5  # default/minimum column width, used as a lower bound
+    COL_GAP = 0.25  # horizontal gap between adjacent column boxes
     ROW_HEIGHT = 0.8
-    WIRE_EXTEND = 0.5  # extra wire length before first / after last column
+    WIRE_EXTEND = 0.3  # extra wire length before first / after last column
 
     # Gate box style
-    GATE_BOX_HEIGHT = 0.5
-    GATE_BOX_MIN_WIDTH = 0.6
-    GATE_BOX_PADDING = 0.3  # horizontal padding inside the box around the label
+    GATE_BOX_HEIGHT = 0.4
+    GATE_BOX_MIN_WIDTH = 0.4
+    GATE_BOX_PADDING = -0.1  # horizontal padding inside the box around the label
     GATE_FONT_SIZE = 10
     GATE_FILL_COLOR = "#D4E6F1"
     GATE_EDGE_COLOR = "black"
     GATE_TEXT_COLOR = "black"
+
+    # Figure style
+    BACKGROUND_COLOR = "white"
+    LABEL_COLOR = "black"  # qubit labels
+    MOMENT_LABEL_COLOR = "#555555"
+    FOOTER_COLOR = "#333333"
+    OPEN_CONTROL_FILL_COLOR = "white"  # fill of an open (zero-state) control dot
 
     # Wire style
     WIRE_COLOR = "#333333"
@@ -85,8 +92,8 @@ class MatplotlibCircuitDiagram(GraphicalCircuitDiagram):
     # Marker sizes
     SWAP_MARKER_SIZE = 8
 
-    @staticmethod
-    def build_diagram(circuit: cir.Circuit) -> Figure:
+    @classmethod
+    def build_diagram(cls, circuit: cir.Circuit) -> Figure:
         """Build a matplotlib Figure for *circuit*.
 
         Args:
@@ -114,8 +121,8 @@ class MatplotlibCircuitDiagram(GraphicalCircuitDiagram):
             ax.axis("off")
             return fig
 
-        layout = MatplotlibCircuitDiagram._compute_layout(circuit)
-        return MatplotlibCircuitDiagram._render_layout(layout)
+        layout = cls._compute_layout(circuit)
+        return cls._render_layout(layout)
 
     @classmethod
     def _gate_box_width(cls, label: str) -> float:
@@ -159,6 +166,8 @@ class MatplotlibCircuitDiagram(GraphicalCircuitDiagram):
         fig_width = max(4, cls.WIRE_EXTEND * 2 + total_width + 1.5)
         fig_height = max(2, n_rows * cls.ROW_HEIGHT + 1.5)
         fig, ax = plt.subplots(figsize=(fig_width, fig_height))
+        fig.patch.set_facecolor(cls.BACKGROUND_COLOR)
+        ax.set_facecolor(cls.BACKGROUND_COLOR)
 
         left_wire = col_x[0] - col_w[0] / 2 - cls.WIRE_EXTEND
         right_wire = right_edge + cls.WIRE_EXTEND
@@ -200,6 +209,7 @@ class MatplotlibCircuitDiagram(GraphicalCircuitDiagram):
                 va="center",
                 fontsize=cls.QUBIT_LABEL_FONT_SIZE,
                 fontfamily="monospace",
+                color=cls.LABEL_COLOR,
             )
 
     @classmethod
@@ -229,7 +239,7 @@ class MatplotlibCircuitDiagram(GraphicalCircuitDiagram):
                     va="center",
                     fontsize=cls.MOMENT_LABEL_FONT_SIZE,
                     fontfamily="monospace",
-                    color="#555555",
+                    color=cls.MOMENT_LABEL_COLOR,
                 )
 
     @classmethod
@@ -273,7 +283,7 @@ class MatplotlibCircuitDiagram(GraphicalCircuitDiagram):
                 va="top",
                 fontsize=cls.FOOTER_FONT_SIZE,
                 fontfamily="monospace",
-                color="#333333",
+                color=cls.FOOTER_COLOR,
             )
 
     @classmethod
@@ -338,7 +348,7 @@ class MatplotlibCircuitDiagram(GraphicalCircuitDiagram):
             circle = plt.Circle(
                 (x, y),
                 cls.CONTROL_DOT_RADIUS,
-                facecolor="white",
+                facecolor=cls.OPEN_CONTROL_FILL_COLOR,
                 edgecolor=cls.CONTROL_DOT_COLOR,
                 linewidth=1.5,
                 zorder=4,
