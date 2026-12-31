@@ -2525,11 +2525,11 @@ def test_to_unitary_with_global_phase():
     assert np.allclose(circuit.to_unitary(), 1j * circuit_unitary)
 
 
-def test_show_invokes_diagram_show_and_returns_figure():
+def test_visualize_invokes_diagram_visualize():
     diagram_cls = Mock()
     circ = Circuit().h(0)
-    assert circ.show(circuit_diagram_class=diagram_cls) is diagram_cls.show.return_value
-    diagram_cls.show.assert_called_once_with(circ)
+    assert circ.visualize(circuit_diagram_class=diagram_cls) is None
+    diagram_cls.visualize.assert_called_once_with(circ)
 
 
 @pytest.mark.parametrize(

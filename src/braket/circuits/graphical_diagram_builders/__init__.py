@@ -11,8 +11,14 @@
 # ANY KIND, either express or implied. See the License for the specific
 # language governing permissions and limitations under the License.
 
+from braket.circuits.graphical_diagram_builders.graphical_circuit_diagram import (
+    GraphicalCircuitDiagram,
+)
 from braket.circuits.graphical_diagram_builders.matplotlib_circuit_diagram import (
     MatplotlibCircuitDiagram,
 )
 
-__all__ = ["MatplotlibCircuitDiagram"]
+__all__ = [
+    "GraphicalCircuitDiagram",
+    "MatplotlibCircuitDiagram",
+]

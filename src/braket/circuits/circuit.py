@@ -33,6 +33,7 @@ from braket.circuits.free_parameter import FreeParameter
 from braket.circuits.free_parameter_expression import FreeParameterExpression
 from braket.circuits.gate import Gate
 from braket.circuits.graphical_diagram_builders.matplotlib_circuit_diagram import (
+    GraphicalCircuitDiagram,
     MatplotlibCircuitDiagram,
 )
 from braket.circuits.instruction import Instruction
@@ -62,6 +63,7 @@ from braket.circuits.serialization import (
     QubitReferenceType,
     SerializationProperties,
 )
+from braket.circuits.text_diagram_builders.text_circuit_diagram import TextCircuitDiagram
 from braket.circuits.text_diagram_builders.unicode_circuit_diagram import UnicodeCircuitDiagram
 from braket.circuits.unitary_calculation import calculate_unitary_big_endian
 from braket.pulse.ast.qasm_parser import ast_to_qasm
@@ -1402,7 +1404,9 @@ class Circuit:
             circ.add_result_type(result_type)
         return circ
 
-    def diagram(self, circuit_diagram_class: type = UnicodeCircuitDiagram) -> str:
+    def diagram(
+        self, circuit_diagram_class: type[TextCircuitDiagram] = UnicodeCircuitDiagram
+    ) -> str:
         """Get a diagram for the current circuit.
 
         Args:
@@ -1779,17 +1783,16 @@ class Circuit:
             return calculate_unitary_big_endian(self.instructions, qubits)
         return np.zeros(0, dtype=complex)
 
-    def show(self, circuit_diagram_class: type = MatplotlibCircuitDiagram) -> object:
-        """Display the circuit as a graphical diagram.
+    def visualize(
+        self, circuit_diagram_class: type[GraphicalCircuitDiagram] = MatplotlibCircuitDiagram
+    ) -> None:
+        """Display the circuit as a graphical diagram. No object returned.
 
         Args:
             circuit_diagram_class (type): A graphical diagram class.
                 Default: ``MatplotlibCircuitDiagram``.
-
-        Returns:
-            object: The figure that was displayed.
         """
-        return circuit_diagram_class.show(self)
+        circuit_diagram_class.visualize(self)
 
     @property
     def qubits_frozen(self) -> bool:

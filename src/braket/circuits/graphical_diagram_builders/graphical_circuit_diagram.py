@@ -61,18 +61,15 @@ class GraphicalCircuitDiagram(CircuitDiagram):
     """
 
     @classmethod
-    def show(cls, circuit: cir.Circuit) -> object:
-        """Build the diagram for *circuit*, display it and return it.
+    def visualize(cls, circuit: cir.Circuit) -> None:
+        """Build the diagram for *circuit* and display it.
+
+        Use ``build_diagram`` to get the figure without displaying it.
 
         Args:
             circuit: The circuit to display.
-
-        Returns:
-            The figure that ``build_diagram`` made.
         """
-        figure = cls.build_diagram(circuit)
-        cls._display(figure)
-        return figure
+        cls._display(cls.build_diagram(circuit))
 
     @classmethod
     @abstractmethod
@@ -131,7 +128,13 @@ class GraphicalCircuitDiagram(CircuitDiagram):
         for time, instructions in time_slices.items():
             global_phase = _compute_moment_global_phase(global_phase, instructions)
 
-            groupings = _group_items(circuit_qubits, instructions)
+            # GPhase has no wire to sit on; the footer reports its value instead.
+            drawn = [
+                item
+                for item in instructions
+                if not (isinstance(item.operator, Gate) and item.operator.name == "GPhase")
+            ]
+            groupings = _group_items(circuit_qubits, drawn) if drawn else []
             for grouping in groupings:
                 cls._compute_column_elements(
                     col, circuit_qubits, qubit_index, grouping[1], global_phase, elements
@@ -340,16 +343,6 @@ class GraphicalCircuitDiagram(CircuitDiagram):
                 control_qubits = QubitSet()
                 qubits = circuit_qubits
                 ascii_symbols = [item.ascii_symbols[0]] * len(qubits)
-        elif (
-            isinstance(item, Instruction)
-            and isinstance(item.operator, Gate)
-            and item.operator.name == "GPhase"
-        ):
-            target_qubits = circuit_qubits
-            control_qubits = QubitSet()
-            qubits = circuit_qubits
-            # GPhase does not draw on any qubit wire — use None as sentinel
-            ascii_symbols = [None] * len(circuit_qubits)
         else:
             raw_target = getattr(item, "target", QubitSet())
             if isinstance(raw_target, list):
