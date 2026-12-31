@@ -23,13 +23,15 @@ class CircuitDiagram(ABC):
 
     @staticmethod
     @abstractmethod
-    def build_diagram(circuit: cir.Circuit) -> str:
+    def build_diagram(circuit: cir.Circuit) -> object:
         """Build a diagram for the specified `circuit`.
+
+        Subclasses narrow the return type: text diagrams return a ``str``, and
+        graphical diagrams return a drawing object such as a matplotlib ``Figure``.
 
         Args:
             circuit (cir.Circuit): The circuit to build a diagram for.
 
         Returns:
-            str: String representation for the circuit diagram.
-            An empty string is returned for an empty circuit.
+            object: The circuit diagram.
         """

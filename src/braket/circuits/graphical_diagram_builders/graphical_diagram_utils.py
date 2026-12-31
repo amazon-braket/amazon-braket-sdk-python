@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from functools import reduce
 from typing import TYPE_CHECKING
@@ -90,7 +91,7 @@ def _compute_moment_global_phase(
     global_phase: float | None, items: list[Instruction]
 ) -> float | None:
     moment_phase = sum(
-        item.operator.angle
+        getattr(item.operator, "angle", 0)
         for item in items
         if (
             isinstance(item, Instruction)
@@ -109,7 +110,7 @@ def _get_qubit_range_for_item(item: Instruction | ResultType, circuit_qubits: Qu
     ):
         return QubitSet()
 
-    if isinstance(item, ResultType) and not item.target:
+    if isinstance(item, ResultType) and not getattr(item, "target", None):
         return circuit_qubits
 
     if isinstance(item, Instruction) and isinstance(item.operator, CompilerDirective):
@@ -127,10 +128,11 @@ def _get_compiler_directive_qubit_range(item: Instruction, circuit_qubits: Qubit
 
 
 def _get_standard_qubit_range(item: Instruction | ResultType) -> QubitSet:
-    if isinstance(item.target, list):
-        target = reduce(QubitSet.union, map(QubitSet, item.target), QubitSet())
+    raw_target = getattr(item, "target", QubitSet())
+    if isinstance(raw_target, list):
+        target = reduce(QubitSet.union, map(QubitSet, raw_target), QubitSet())
     else:
-        target = item.target
+        target = QubitSet(raw_target)
     control = getattr(item, "control", QubitSet())
     target_and_control = target.union(control)
     return QubitSet(range(min(target_and_control), max(target_and_control) + 1))
@@ -138,9 +140,9 @@ def _get_standard_qubit_range(item: Instruction | ResultType) -> QubitSet:
 
 def _group_items(
     circuit_qubits: QubitSet,
-    items: list[Instruction | ResultType],
-) -> list[tuple[QubitSet, list[Instruction]]]:
-    groupings = []
+    items: Sequence[Instruction | ResultType],
+) -> list[tuple[QubitSet, list[Instruction | ResultType]]]:
+    groupings: list[tuple[QubitSet, list[Instruction | ResultType]]] = []
     for item in items:
         if isinstance(item, Instruction) and not isinstance(
             item.operator, CompilerDirective | QuantumOperator

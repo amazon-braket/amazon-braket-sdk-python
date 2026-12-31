@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import re
 from abc import abstractmethod
+from collections.abc import Sequence
 from functools import reduce
 
 import braket.circuits.circuit as cir
@@ -156,7 +157,7 @@ class GraphicalCircuitDiagram(CircuitDiagram):
         col: int,
         circuit_qubits: QubitSet,
         qubit_index: dict[Qubit, int],
-        items: list[Instruction | ResultType],
+        items: Sequence[Instruction | ResultType],
         global_phase: float | None,  # noqa: ARG003
         elements: list,
     ) -> None:
@@ -267,7 +268,7 @@ class GraphicalCircuitDiagram(CircuitDiagram):
     def _emit_barrier_elements(
         cls,
         col: int,
-        items: list[Instruction | ResultType],
+        items: Sequence[Instruction | ResultType],
         qubit_index: dict[Qubit, int],
         circuit_qubits: QubitSet,
         elements: list,
@@ -297,8 +298,9 @@ class GraphicalCircuitDiagram(CircuitDiagram):
         item: ResultType | Instruction,
     ) -> tuple:
         map_control_qubit_states: dict = {}
+        ascii_symbols: Sequence[str | None]
 
-        if isinstance(item, ResultType) and not item.target:
+        if isinstance(item, ResultType) and not getattr(item, "target", None):
             target_qubits = circuit_qubits
             control_qubits = QubitSet()
             qubits = circuit_qubits
@@ -330,11 +332,12 @@ class GraphicalCircuitDiagram(CircuitDiagram):
             # GPhase does not draw on any qubit wire — use None as sentinel
             ascii_symbols = [None] * len(circuit_qubits)
         else:
-            if isinstance(item.target, list):
-                target_qubits = reduce(QubitSet.union, map(QubitSet, item.target), QubitSet())
+            raw_target = getattr(item, "target", QubitSet())
+            if isinstance(raw_target, list):
+                target_qubits = reduce(QubitSet.union, map(QubitSet, raw_target), QubitSet())
             else:
-                target_qubits = item.target
-            control_qubits = getattr(item, "control", QubitSet())
+                target_qubits = QubitSet(raw_target)
+            control_qubits = QubitSet(getattr(item, "control", QubitSet()))
             control_state = getattr(item, "control_state", "1" * len(control_qubits))
             map_control_qubit_states = dict(zip(control_qubits, control_state, strict=True))
 
