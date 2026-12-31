@@ -48,6 +48,8 @@ class Pattern:
         if resolution is None:
             discretized_series = [Decimal(num) for num in self.series]
         else:
+            if resolution <= 0:
+                raise ValueError(f"Resolution must be positive, got {resolution}.")
             discretized_series = [
                 round(Decimal(num) / resolution) * resolution for num in self.series
             ]

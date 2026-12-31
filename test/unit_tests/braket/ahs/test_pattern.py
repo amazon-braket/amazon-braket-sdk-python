@@ -112,3 +112,9 @@ def test_discretize(default_pattern, res, expected_series):
     print(default_pattern.series)
     print(res, default_pattern.discretize(res).series)
     assert expected_series == default_pattern.discretize(res).series
+
+
+@pytest.mark.parametrize("invalid_res", [Decimal("0"), Decimal("-0.1"), Decimal("-1")])
+def test_discretize_non_positive_resolution_raises(default_pattern, invalid_res):
+    with pytest.raises(ValueError, match="Resolution must be positive"):
+        default_pattern.discretize(invalid_res)
