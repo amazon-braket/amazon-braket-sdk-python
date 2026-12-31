@@ -60,6 +60,25 @@ class GraphicalCircuitDiagram(CircuitDiagram):
             SAMPLE_LABEL = "S[{}]"
     """
 
+    @classmethod
+    def show(cls, circuit: cir.Circuit) -> object:
+        """Build the diagram for *circuit*, display it and return it.
+
+        Args:
+            circuit: The circuit to display.
+
+        Returns:
+            The figure that ``build_diagram`` made.
+        """
+        figure = cls.build_diagram(circuit)
+        cls._display(figure)
+        return figure
+
+    @classmethod
+    @abstractmethod
+    def _display(cls, figure: object) -> None:
+        """Show *figure* using the drawing library's own method."""
+
     EXPECTATION_LABEL = "E[{}]"
     VARIANCE_LABEL = "Var[{}]"
     SAMPLE_LABEL = "Sample({})"

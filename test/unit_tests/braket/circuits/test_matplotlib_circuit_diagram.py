@@ -20,6 +20,7 @@ Since graphical output cannot be compared as strings we verify:
 """
 
 import dataclasses
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -895,3 +896,10 @@ def test_long_footers_wrap_in_figure():
     assert len(results) > 1
     assert params[0].startswith("Unassigned parameters: ")
     assert results[0].startswith("Additional result types: ")
+
+
+def test_diagram_show_displays_and_returns_figure():
+    with patch("matplotlib.pyplot.show") as show:
+        fig = MatplotlibCircuitDiagram.show(Circuit().h(0))
+    show.assert_called_once_with()
+    assert isinstance(fig, Figure)

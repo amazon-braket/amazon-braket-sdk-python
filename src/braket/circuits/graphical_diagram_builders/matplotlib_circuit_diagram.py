@@ -107,6 +107,11 @@ class MatplotlibCircuitDiagram(GraphicalCircuitDiagram):
     SWAP_MARKER_SIZE = 8
 
     @classmethod
+    def _display(cls, figure: object) -> None:  # noqa: ARG003
+        """Show open matplotlib figures. Jupyter draws the figure inline."""
+        plt.show()
+
+    @classmethod
     def build_diagram(cls, circuit: cir.Circuit) -> Figure:
         """Build a matplotlib Figure for *circuit*.
 

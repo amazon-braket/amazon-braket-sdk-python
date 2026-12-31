@@ -1779,8 +1779,17 @@ class Circuit:
             return calculate_unitary_big_endian(self.instructions, qubits)
         return np.zeros(0, dtype=complex)
 
-    def show(self, circuit_diagram_class: type = MatplotlibCircuitDiagram) -> None:
-        circuit_diagram_class.build_diagram(self)
+    def show(self, circuit_diagram_class: type = MatplotlibCircuitDiagram) -> object:
+        """Display the circuit as a graphical diagram.
+
+        Args:
+            circuit_diagram_class (type): A graphical diagram class.
+                Default: ``MatplotlibCircuitDiagram``.
+
+        Returns:
+            object: The figure that was displayed.
+        """
+        return circuit_diagram_class.show(self)
 
     @property
     def qubits_frozen(self) -> bool:
