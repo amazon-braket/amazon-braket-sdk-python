@@ -32,9 +32,8 @@ from braket.circuits import compiler_directives
 from braket.circuits.free_parameter import FreeParameter
 from braket.circuits.free_parameter_expression import FreeParameterExpression
 from braket.circuits.gate import Gate
-from braket.circuits.graphical_diagram_builders.matplotlib_circuit_diagram import (
+from braket.circuits.graphical_diagram_builders.graphical_circuit_diagram import (
     GraphicalCircuitDiagram,
-    MatplotlibCircuitDiagram,
 )
 from braket.circuits.instruction import Instruction
 from braket.circuits.measure import Measure
@@ -1783,15 +1782,24 @@ class Circuit:
             return calculate_unitary_big_endian(self.instructions, qubits)
         return np.zeros(0, dtype=complex)
 
-    def visualize(
-        self, circuit_diagram_class: type[GraphicalCircuitDiagram] = MatplotlibCircuitDiagram
-    ) -> None:
+    def visualize(self, circuit_diagram_class: type[GraphicalCircuitDiagram] | None = None) -> None:
         """Display the circuit as a graphical diagram. No object returned.
 
         Args:
             circuit_diagram_class (type): A graphical diagram class.
                 Default: ``MatplotlibCircuitDiagram``.
         """
+        if circuit_diagram_class is None:
+            try:
+                from braket.circuits.graphical_diagram_builders.matplotlib_circuit_diagram import (  # noqa: PLC0415
+                    MatplotlibCircuitDiagram,
+                )
+            except ImportError as e:
+                raise ImportError(
+                    "Circuit.visualize() needs matplotlib. "
+                    "Install it with: pip install amazon-braket-sdk[visualize]"
+                ) from e
+            circuit_diagram_class = MatplotlibCircuitDiagram
         circuit_diagram_class.visualize(self)
 
     @property

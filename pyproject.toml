@@ -38,7 +38,6 @@ dependencies = [
     "openpulse",
     "openqasm3",
     "sympy",
-    "matplotlib",
 ]
 
 [project.optional-dependencies]
@@ -50,6 +49,7 @@ test = [
     # https://github.com/pytest-dev/pytest-rerunfailures/issues/302
     "pytest-rerunfailures<16.0",
     "pytest-xdist[psutil]",
+    "matplotlib",
 ]
 type-check = [
     "mypy==2.3.0",
@@ -61,6 +61,9 @@ docs = [
     "sphinx-rtd-theme",
     "sphinxcontrib-apidoc",
     "sphinx-autodoc-typehints",
+]
+visualize = [
+    "matplotlib",
 ]
 
 [project.urls]

@@ -14,11 +14,7 @@
 from braket.circuits.graphical_diagram_builders.graphical_circuit_diagram import (
     GraphicalCircuitDiagram,
 )
-from braket.circuits.graphical_diagram_builders.matplotlib_circuit_diagram import (
-    MatplotlibCircuitDiagram,
-)
 
 __all__ = [
     "GraphicalCircuitDiagram",
-    "MatplotlibCircuitDiagram",
 ]
