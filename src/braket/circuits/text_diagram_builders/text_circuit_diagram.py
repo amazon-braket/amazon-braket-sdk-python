@@ -37,6 +37,19 @@ from braket.registers.qubit_set import QubitSet
 class TextCircuitDiagram(CircuitDiagram, ABC):
     """Abstract base class for text circuit diagrams."""
 
+    @staticmethod
+    @abstractmethod
+    def build_diagram(circuit: cir.Circuit) -> str:
+        """Build a text diagram for the specified `circuit`.
+
+        Args:
+            circuit (cir.Circuit): The circuit to build a diagram for.
+
+        Returns:
+            str: String representation for the circuit diagram.
+            An empty string is returned for an empty circuit.
+        """
+
     @classmethod
     @abstractmethod
     def _vertical_delimiter(cls) -> str:
