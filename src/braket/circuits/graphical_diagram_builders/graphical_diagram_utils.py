@@ -74,6 +74,14 @@ class BarrierMarker:
 
 
 @dataclass
+class GlobalPhaseLabel:
+    """The angle of a global phase gate, drawn above its column."""
+
+    col: int
+    label: str
+
+
+@dataclass
 class CircuitLayout:
     """Complete layout description produced by GraphicalCircuitDiagram._compute_layout()."""
 
@@ -103,6 +111,13 @@ def _compute_moment_global_phase(
 
 
 def _get_qubit_range_for_item(item: Instruction | ResultType, circuit_qubits: QubitSet) -> QubitSet:
+    if (
+        isinstance(item, Instruction)
+        and isinstance(item.operator, Gate)
+        and item.operator.name == "GPhase"
+    ):
+        return QubitSet()
+
     if isinstance(item, ResultType) and not getattr(item, "target", None):
         return circuit_qubits
 

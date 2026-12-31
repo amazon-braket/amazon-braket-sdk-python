@@ -28,6 +28,7 @@ from braket.circuits.graphical_diagram_builders.graphical_diagram_utils import (
     Connection,
     ControlDot,
     GateBox,
+    GlobalPhaseLabel,
     SwapMarker,
     _categorize_result_types,
     _compute_moment_global_phase,
@@ -85,6 +86,7 @@ class GraphicalCircuitDiagram(CircuitDiagram):
     STATE_VECTOR_LABEL = "StateVector"
     DENSITY_MATRIX_LABEL = "DensityMatrix"
     RESULT_COLUMN_LABEL = "Result Types"
+    GLOBAL_PHASE_LABEL = "GP {}"  # tag above a global phase column; {} = the angle
 
     @classmethod
     def _short_label(cls, label: str) -> str:
@@ -128,16 +130,10 @@ class GraphicalCircuitDiagram(CircuitDiagram):
         for time, instructions in time_slices.items():
             global_phase = _compute_moment_global_phase(global_phase, instructions)
 
-            # GPhase has no wire to sit on; the footer reports its value instead.
-            drawn = [
-                item
-                for item in instructions
-                if not (isinstance(item.operator, Gate) and item.operator.name == "GPhase")
-            ]
-            groupings = _group_items(circuit_qubits, drawn) if drawn else []
+            groupings = _group_items(circuit_qubits, instructions)
             for grouping in groupings:
                 cls._compute_column_elements(
-                    col, circuit_qubits, qubit_index, grouping[1], global_phase, elements
+                    col, circuit_qubits, qubit_index, grouping[1], elements
                 )
                 moment_labels.append(str(time))
                 col += 1
@@ -150,7 +146,7 @@ class GraphicalCircuitDiagram(CircuitDiagram):
             groupings = _group_items(circuit_qubits, target_result_types)
             for grouping in groupings:
                 cls._compute_column_elements(
-                    col, circuit_qubits, qubit_index, grouping[1], global_phase, elements
+                    col, circuit_qubits, qubit_index, grouping[1], elements
                 )
                 moment_labels.append(cls.RESULT_COLUMN_LABEL)
                 col += 1
@@ -180,7 +176,6 @@ class GraphicalCircuitDiagram(CircuitDiagram):
         circuit_qubits: QubitSet,
         qubit_index: dict[Qubit, int],
         items: Sequence[Instruction | ResultType],
-        global_phase: float | None,  # noqa: ARG003
         elements: list,
     ) -> None:
         """Populate *elements* with layout primitives for one column.
@@ -224,6 +219,7 @@ class GraphicalCircuitDiagram(CircuitDiagram):
             elements.append(Connection(col=col, row_start=row_start, row_end=row_end))
 
         cls._emit_barrier_elements(col, items, qubit_index, circuit_qubits, elements)
+        cls._emit_global_phase_labels(col, items, elements)
 
     @classmethod
     def _assign_qubit_symbols(
@@ -314,6 +310,21 @@ class GraphicalCircuitDiagram(CircuitDiagram):
             elements.extend(BarrierMarker(col=col, row=qubit_index[q]) for q in target)
 
     @classmethod
+    def _emit_global_phase_labels(cls, col: int, items: Sequence, elements: list) -> None:
+        """Add a ``GlobalPhaseLabel`` for each global phase gate in the column."""
+        for item in items:
+            if (
+                isinstance(item, Instruction)
+                and isinstance(item.operator, Gate)
+                and item.operator.name == "GPhase"
+            ):
+                angle = item.operator.angle
+                text = f"{angle:.2f}" if isinstance(angle, float) else str(angle)
+                elements.append(
+                    GlobalPhaseLabel(col=col, label=cls.GLOBAL_PHASE_LABEL.format(text))
+                )
+
+    @classmethod
     def _build_parameters(
         cls,
         circuit_qubits: QubitSet,
@@ -343,6 +354,16 @@ class GraphicalCircuitDiagram(CircuitDiagram):
                 control_qubits = QubitSet()
                 qubits = circuit_qubits
                 ascii_symbols = [item.ascii_symbols[0]] * len(qubits)
+        elif (
+            isinstance(item, Instruction)
+            and isinstance(item.operator, Gate)
+            and item.operator.name == "GPhase"
+        ):
+            target_qubits = circuit_qubits
+            control_qubits = QubitSet()
+            qubits = circuit_qubits
+            # GPhase does not draw on any qubit wire - use None as sentinel
+            ascii_symbols = [None] * len(circuit_qubits)
         else:
             raw_target = getattr(item, "target", QubitSet())
             if isinstance(raw_target, list):

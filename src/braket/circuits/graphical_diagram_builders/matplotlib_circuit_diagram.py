@@ -28,6 +28,7 @@ from braket.circuits.graphical_diagram_builders.graphical_diagram_utils import (
     Connection,
     ControlDot,
     GateBox,
+    GlobalPhaseLabel,
     SwapMarker,
 )
 from braket.circuits.moments import MomentType
@@ -97,6 +98,10 @@ class MatplotlibCircuitDiagram(GraphicalCircuitDiagram):
     VERBATIM_LW = 1.2
     VERBATIM_LABEL = "VerbatimBox"  # tag drawn above the box; set "" to hide it
     VERBATIM_LABEL_FONT_SIZE = 8
+
+    # Global phase tag
+    GLOBAL_PHASE_FONT_SIZE = 8
+    GLOBAL_PHASE_PADDING = 0.4  # gap above the top wire, as a fraction of ROW_HEIGHT
 
     # Label style
     QUBIT_LABEL_FONT_SIZE = 11
@@ -285,6 +290,7 @@ class MatplotlibCircuitDiagram(GraphicalCircuitDiagram):
             elif isinstance(elem, BarrierMarker):
                 cls._draw_barrier(ax, elem, x)
         cls._draw_verbatim_boxes(ax, layout, col_x)
+        cls._draw_global_phase_labels(ax, layout, col_x)
 
     @classmethod
     def _verbatim_plan(
@@ -520,6 +526,22 @@ class MatplotlibCircuitDiagram(GraphicalCircuitDiagram):
             markeredgewidth=2,
             zorder=4,
         )
+
+    @classmethod
+    def _draw_global_phase_labels(cls, ax: Axes, layout: CircuitLayout, col_x: list[float]) -> None:
+        for elem in layout.elements:
+            if isinstance(elem, GlobalPhaseLabel):
+                ax.text(
+                    col_x[elem.col],
+                    cls.ROW_HEIGHT * cls.GLOBAL_PHASE_PADDING,
+                    elem.label,
+                    ha="center",
+                    va="bottom",
+                    fontsize=cls.GLOBAL_PHASE_FONT_SIZE,
+                    fontfamily=cls.FONT_FAMILY,
+                    color=cls.CONNECTION_COLOR,
+                    zorder=4,
+                )
 
     @classmethod
     def _draw_connection(cls, ax: Axes, elem: Connection, x: float) -> None:

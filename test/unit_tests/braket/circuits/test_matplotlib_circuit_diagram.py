@@ -87,13 +87,19 @@ def test_one_gate_one_qubit_rotation_with_parameter():
     assert layout.unassigned_parameters == ["theta"]
 
 
-def test_global_phase_draws_no_column_or_line():
-    layout = _layout(Circuit().h(0).cnot(0, 1).gphase(0.3))
-    assert layout.global_phase == pytest.approx(0.3)
-    assert layout.moment_labels == ["0", "1"]
-    assert max(c.col for c in _elements_of_type(layout, Connection)) == 1
-    texts = [t.get_text() for t in _fig(Circuit().h(0).gphase(0.25)).axes[0].texts]
-    assert "Global phase: 0.25" in texts
+def test_global_phase_label_only_where_added_and_footer_has_total():
+    circ = Circuit().h(0).gphase(0.25).x(0).gphase(0.5)
+    texts = [t.get_text() for t in _fig(circ).axes[0].texts]
+    assert "Global phase: 0.75" in texts
+    assert [t for t in texts if t.startswith("GP ")] == ["GP 0.25", "GP 0.50"]
+
+
+def test_global_phase_label_follows_subclass():
+    class Tagged(MatplotlibCircuitDiagram):
+        GLOBAL_PHASE_LABEL = "phase={}"
+
+    texts = [t.get_text() for t in Tagged.build_diagram(Circuit().h(0).gphase(0.5)).axes[0].texts]
+    assert "phase=0.50" in texts
 
 
 def test_one_gate_with_zero_global_phase():
