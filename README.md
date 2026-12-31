@@ -162,6 +162,16 @@ To select a quantum hardware device, specify its ARN as the value of the `device
 
 **Important** Quantum tasks may not run immediately on the QPU. The QPUs only execute quantum tasks during execution windows. To find their execution windows, please refer to the [AWS console](https://console.aws.amazon.com/braket/home) in the "Devices" tab.
 
+
+## Visualizing Circuits
+
+For graphical circuit rendering, you can explore the optional visualization dependencies:
+
+```bash
+pip install -e ".[visualize]"
+```
+
+
 ## Sample Notebooks
 Sample Jupyter notebooks can be found in the [amazon-braket-examples](https://github.com/amazon-braket/amazon-braket-examples/) repo.
 
@@ -183,6 +193,7 @@ tox -e docs
 
 To view the generated documentation, open the following file in a browser:
 `../amazon-braket-sdk-python/build/documentation/html/index.html`
+
 
 ## Testing
 

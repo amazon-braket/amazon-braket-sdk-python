@@ -11,7 +11,7 @@
 # ANY KIND, either express or implied. See the License for the specific
 # language governing permissions and limitations under the License.
 
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import numpy as np
 import pytest
@@ -2523,6 +2523,34 @@ def test_to_unitary_with_global_phase():
     assert np.allclose(circuit.to_unitary(), circuit_unitary)
     circuit = circuit.gphase(np.pi / 2)
     assert np.allclose(circuit.to_unitary(), 1j * circuit_unitary)
+
+
+def test_visualize_without_matplotlib_raises_install_hint():
+    with (
+        patch.dict(
+            "sys.modules",
+            {"braket.circuits.graphical_diagram_builders.matplotlib_circuit_diagram": None},
+        ),
+        pytest.raises(ImportError, match=r"amazon-braket-sdk\[visualize\]"),
+    ):
+        Circuit().h(0).visualize()
+
+
+def test_visualize_invokes_diagram_visualize():
+    diagram_cls = Mock()
+    circ = Circuit().h(0)
+    assert circ.visualize(circuit_diagram_class=diagram_cls) is None
+    diagram_cls.visualize.assert_called_once_with(circ)
+
+
+def test_visualize_defaults_to_matplotlib():
+    circ = Circuit().h(0)
+    with patch(
+        "braket.circuits.graphical_diagram_builders.matplotlib_circuit_diagram"
+        ".MatplotlibCircuitDiagram.visualize"
+    ) as visualize:
+        circ.visualize()
+    visualize.assert_called_once_with(circ)
 
 
 @pytest.mark.parametrize(
