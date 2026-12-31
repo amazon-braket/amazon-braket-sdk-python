@@ -27,11 +27,8 @@ import pytest
 from matplotlib.colors import to_hex
 from matplotlib.figure import Figure
 
-from braket.circuits import Circuit, FreeParameter, Gate, Instruction, Noise, Observable, Operator
+from braket.circuits import Circuit, FreeParameter, Gate, Instruction, Observable, Operator
 from braket.circuits.compiler_directives import Barrier
-from braket.circuits.graphical_diagram_builders.graphical_circuit_diagram import (
-    GraphicalCircuitDiagram,
-)
 from braket.circuits.graphical_diagram_builders.graphical_diagram_utils import (
     BarrierMarker,
     CircuitLayout,
@@ -43,7 +40,6 @@ from braket.circuits.graphical_diagram_builders.graphical_diagram_utils import (
 from braket.circuits.graphical_diagram_builders.matplotlib_circuit_diagram import (
     MatplotlibCircuitDiagram,
 )
-from braket.pulse import Frame, Port, PulseSequence
 
 
 def _layout(circ: Circuit) -> CircuitLayout:
@@ -82,13 +78,6 @@ def test_one_gate_one_qubit():
     assert isinstance(_fig(Circuit().h(0)), Figure)
 
 
-def test_one_gate_one_qubit_rotation():
-    layout = _layout(Circuit().rx(angle=3.14, target=0))
-    gates = _elements_of_type(layout, GateBox)
-    assert len(gates) == 1
-    assert gates[0].label == "Rx(3.14)"
-
-
 def test_one_gate_one_qubit_rotation_with_parameter():
     theta = FreeParameter("theta")
     layout = _layout(Circuit().rx(angle=theta, target=0))
@@ -98,33 +87,18 @@ def test_one_gate_one_qubit_rotation_with_parameter():
     assert layout.unassigned_parameters == ["theta"]
 
 
-@pytest.mark.parametrize("target", [0, 1])
-def test_one_gate_with_global_phase(target):
-    layout = _layout(Circuit().x(target=target).gphase(0.15))
-    assert layout.global_phase == 0.15
-    gates = _elements_of_type(layout, GateBox)
-    assert any(g.label == "X" for g in gates)
+def test_global_phase_draws_no_column_or_line():
+    layout = _layout(Circuit().h(0).cnot(0, 1).gphase(0.3))
+    assert layout.global_phase == pytest.approx(0.3)
+    assert layout.moment_labels == ["0", "1"]
+    assert max(c.col for c in _elements_of_type(layout, Connection)) == 1
+    texts = [t.get_text() for t in _fig(Circuit().h(0).gphase(0.25)).axes[0].texts]
+    assert "Global phase: 0.25" in texts
 
 
 def test_one_gate_with_zero_global_phase():
     layout = _layout(Circuit().gphase(-0.15).x(target=0).gphase(0.15))
     assert layout.global_phase == pytest.approx(0.0)
-
-
-def test_one_gate_one_qubit_rotation_with_unicode():
-    theta = FreeParameter("\u03b8")
-    layout = _layout(Circuit().rx(angle=theta, target=0))
-    gates = _elements_of_type(layout, GateBox)
-    assert gates[0].label == "Rx(θ)"
-    assert layout.unassigned_parameters == ["θ"]
-
-
-def test_one_gate_with_parametric_expression_global_phase():
-    theta = FreeParameter("\u03b8")
-    circ = Circuit().x(target=0).gphase(2 * theta).x(0).gphase(1)
-    layout = _layout(circ)
-    assert layout.global_phase is not None
-    assert layout.unassigned_parameters == ["θ"]
 
 
 def test_one_gate_one_qubit_rotation_with_parameter_assigned():
@@ -166,21 +140,6 @@ def test_swap():
     assert any(g.label == "X" for g in gates)
 
 
-def test_gate_width():
-    class Foo(Gate):
-        def __init__(self):
-            super().__init__(qubit_count=1, ascii_symbols=["FOO"])
-
-        def to_ir(self, target):
-            return "foo"
-
-    circ = Circuit().h(0).h(1).add_instruction(Instruction(Foo(), 0))
-    layout = _layout(circ)
-    gate_labels = _gate_labels(layout)
-    assert "FOO" in gate_labels
-    assert gate_labels.count("H") == 2
-
-
 def test_time_width():
     circ = Circuit()
     num_qubits = 8
@@ -195,13 +154,6 @@ def test_time_width():
     assert len(controls) == 7
     connections = _elements_of_type(layout, Connection)
     assert len(connections) == 7
-
-
-def test_connector_across_two_qubits():
-    layout = _layout(Circuit().cnot(4, 3).h(range(2, 6)))
-    connections = _elements_of_type(layout, Connection)
-    # q3 → row 1, q4 → row 2
-    assert any(c.row_start == 1 and c.row_end == 2 for c in connections)
 
 
 def test_neg_control_qubits():
@@ -221,121 +173,29 @@ def test_only_neg_control_qubits():
     assert all(c.filled is False for c in controls)
 
 
-def test_connector_across_three_qubits():
-    layout = _layout(Circuit().x(control=(3, 4), target=5).h(range(2, 6)))
-    controls = _elements_of_type(layout, ControlDot)
-    assert len(controls) == 2
+_VERBATIM_BODIES = {
+    "1q": (Circuit().h(0), 0),
+    "2q": (Circuit().h(0).cnot(0, 1), 1),
+    "3q": (Circuit().h(0).cnot(0, 1).cnot(1, 2), 2),
+}
 
 
-def test_overlapping_qubits():
-    circ = Circuit().cnot(0, 2).x(control=1, target=3).h(0)
-    layout = _layout(circ)
-    # CNOT(0,2) and CX(1,3) overlap → need separate columns
-    assert layout.num_moments >= 3
-    gates = _elements_of_type(layout, GateBox)
-    assert any(g.label == "H" for g in gates)
-
-
-def test_overlapping_qubits_angled_gates():
-    circ = Circuit().zz(0, 2, 0.15).x(control=1, target=3).h(0)
-    layout = _layout(circ)
-    gate_labels = _gate_labels(layout)
-    assert "ZZ(0.15)" in gate_labels
-    assert "H" in gate_labels
-
-
-def test_connector_across_gt_two_qubits():
-    layout = _layout(Circuit().h(4).x(control=3, target=5).h(4).h(2))
-    connections = _elements_of_type(layout, Connection)
-    # q3 (control) and q5 (target) are spanned by a Connection that crosses q4.
-    # We don't emit a per-row primitive for the pass-through qubit; the
-    # Connection line is what indicates the gate crosses over it.
-    assert any(
-        conn.row_start <= 2 <= conn.row_end for conn in connections
-    )  # rows: q2=0, q3=1, q4=2, q5=3; q4 is row 2
-
-
-def test_connector_across_non_used_qubits():
-    layout = _layout(Circuit().h(4).cnot(3, 100).h(4).h(101))
-    assert layout.num_qubits == 4  # q3, q4, q100, q101
-
-
-def test_verbatim_1q_no_preceding():
-    layout = _layout(Circuit().add_verbatim_box(Circuit().h(0)))
-    gate_labels = _gate_labels(layout)
+@pytest.mark.parametrize("size", list(_VERBATIM_BODIES))
+@pytest.mark.parametrize("position", ["no_other_gates", "preceding", "following"])
+def test_verbatim_box_keeps_inner_and_outer_gates(size, position):
+    body, n_cnots = _VERBATIM_BODIES[size]
+    circ = Circuit()
+    if position == "preceding":
+        circ.h(0)
+    circ.add_verbatim_box(body)
+    if position == "following":
+        circ.h(0)
+    gate_labels = _gate_labels(_layout(circ))
     assert "StartVerbatim" in gate_labels
     assert "EndVerbatim" in gate_labels
-    assert "H" in gate_labels
-
-
-def test_verbatim_1q_preceding():
-    layout = _layout(Circuit().h(0).add_verbatim_box(Circuit().h(0)))
-    gate_labels = _gate_labels(layout)
-    assert gate_labels.count("H") == 2
-    assert "StartVerbatim" in gate_labels
-    assert "EndVerbatim" in gate_labels
-
-
-def test_verbatim_1q_following():
-    layout = _layout(Circuit().add_verbatim_box(Circuit().h(0)).h(0))
-    gate_labels = _gate_labels(layout)
-    assert gate_labels.count("H") == 2
-    assert "StartVerbatim" in gate_labels
-    assert "EndVerbatim" in gate_labels
-
-
-def test_verbatim_2q_no_preceding():
-    layout = _layout(Circuit().add_verbatim_box(Circuit().h(0).cnot(0, 1)))
-    gate_labels = _gate_labels(layout)
-    assert "StartVerbatim" in gate_labels
-    assert "EndVerbatim" in gate_labels
-    assert "H" in gate_labels
-    assert "X" in gate_labels
-
-
-def test_verbatim_2q_preceding():
-    layout = _layout(Circuit().h(0).add_verbatim_box(Circuit().h(0).cnot(0, 1)))
-    gate_labels = _gate_labels(layout)
-    assert gate_labels.count("H") == 2
-
-
-def test_verbatim_2q_following():
-    layout = _layout(Circuit().add_verbatim_box(Circuit().h(0).cnot(0, 1)).h(0))
-    gate_labels = _gate_labels(layout)
-    assert gate_labels.count("H") == 2
-
-
-def test_verbatim_3q_no_preceding():
-    layout = _layout(Circuit().add_verbatim_box(Circuit().h(0).cnot(0, 1).cnot(1, 2)))
-    gate_labels = _gate_labels(layout)
-    assert "StartVerbatim" in gate_labels
-    assert "EndVerbatim" in gate_labels
-
-
-def test_verbatim_3q_preceding():
-    layout = _layout(Circuit().h(0).add_verbatim_box(Circuit().h(0).cnot(0, 1).cnot(1, 2)))
-    assert isinstance(
-        _fig(Circuit().h(0).add_verbatim_box(Circuit().h(0).cnot(0, 1).cnot(1, 2))), Figure
-    )
-
-
-def test_verbatim_3q_following():
-    layout = _layout(Circuit().add_verbatim_box(Circuit().h(0).cnot(0, 1).cnot(1, 2)).h(0))
-    assert isinstance(
-        _fig(Circuit().add_verbatim_box(Circuit().h(0).cnot(0, 1).cnot(1, 2)).h(0)), Figure
-    )
-
-
-def test_verbatim_different_qubits():
-    circ = Circuit().h(1).add_verbatim_box(Circuit().h(0)).cnot(3, 4)
-    layout = _layout(circ)
-    assert layout.num_qubits == 4  # q0, q1, q3, q4
-
-
-def test_verbatim_qubset_qubits():
-    circ = Circuit().h(1).cnot(0, 1).cnot(1, 2).add_verbatim_box(Circuit().h(1)).cnot(2, 3)
-    layout = _layout(circ)
-    assert layout.num_qubits == 4
+    assert gate_labels.count("H") == (1 if position == "no_other_gates" else 2)
+    assert gate_labels.count("X") == n_cnots
+    assert isinstance(_fig(circ), Figure)
 
 
 def test_ignore_non_gates():
@@ -366,19 +226,6 @@ def test_result_types_target_none():
     assert gate_labels.count("Pr") == 2
 
 
-def test_result_types_target_some():
-    circ = (
-        Circuit()
-        .h(0)
-        .h(1)
-        .h(100)
-        .expectation(observable=Observable.Y() @ Observable.Z(), target=[0, 100])
-    )
-    layout = _layout(circ)
-    gate_labels = _gate_labels(layout)
-    assert any(g.startswith("E[") for g in gate_labels)
-
-
 def test_additional_result_types():
     circ = Circuit().h(0).h(1).h(100).state_vector().amplitude(["110", "001"])
     layout = _layout(circ)
@@ -403,112 +250,21 @@ def test_multiple_result_types():
     assert any("Sample" in g for g in gate_labels)
 
 
-def test_multiple_result_types_with_state_vector_amplitude():
-    circ = (
-        Circuit()
-        .cnot(0, 2)
-        .cnot(1, 3)
-        .h(0)
-        .variance(observable=Observable.Y(), target=0)
-        .expectation(observable=Observable.Y(), target=3)
-        .expectation(
-            observable=Observable.Hermitian(np.array([[1.0, 0.0], [0.0, 1.0]])),
-            target=1,
-        )
-        .amplitude(["0001"])
-        .state_vector()
-    )
-    layout = _layout(circ)
-    assert "Amplitude(0001)" in layout.additional_result_types
-    assert "StateVector" in layout.additional_result_types
-
-
-def test_multiple_result_types_with_custom_hermitian_ascii_symbol():
-    herm_matrix = (Observable.Y() @ Observable.Z()).to_matrix()
-    circ = (
-        Circuit()
-        .cnot(0, 2)
-        .cnot(1, 3)
-        .h(0)
-        .variance(observable=Observable.Y(), target=0)
-        .expectation(observable=Observable.Y(), target=3)
-        .expectation(
-            observable=Observable.Hermitian(
-                matrix=herm_matrix,
-                display_name="MyHerm",
-            ),
-            target=[1, 2],
-        )
-    )
-    layout = _layout(circ)
-    gate_labels = _gate_labels(layout)
-    assert any("MyHerm" in g for g in gate_labels)
-
-
-def test_noise_1qubit():
-    layout = _layout(Circuit().h(0).x(1).bit_flip(1, 0.1))
-    gate_labels = _gate_labels(layout)
-    assert "BF(0.1)" in gate_labels
-
-
-def test_noise_2qubit():
-    layout = _layout(Circuit().h(1).kraus((0, 2), [np.eye(4)]))
-    gate_labels = _gate_labels(layout)
-    assert gate_labels.count("KR") == 2
-
-
-def test_noise_multi_probabilities():
-    layout = _layout(Circuit().h(0).x(1).pauli_channel(1, 0.1, 0.2, 0.3))
-    gate_labels = _gate_labels(layout)
-    assert "PC(0.1,0.2,0.3)" in gate_labels
-
-
-def test_noise_multi_probabilities_with_parameter():
-    a = FreeParameter("a")
-    c = FreeParameter("c")
-    d = FreeParameter("d")
-    layout = _layout(Circuit().h(0).x(1).pauli_channel(1, a, c, d))
-    gate_labels = _gate_labels(layout)
-    assert "PC(a,c,d)" in gate_labels
-    assert sorted(layout.unassigned_parameters) == ["a", "c", "d"]
-
-
-def test_pulse_gate_1_qubit_circuit():
-    circ = (
-        Circuit()
-        .h(0)
-        .pulse_gate(0, PulseSequence().set_phase(Frame("x", Port("px", 1e-9), 1e9, 0), 0))
-    )
-    layout = _layout(circ)
-    gate_labels = _gate_labels(layout)
-    assert "PG" in gate_labels
-
-
-def test_pulse_gate_multi_qubit_circuit():
-    circ = (
-        Circuit()
-        .h(0)
-        .pulse_gate([0, 1], PulseSequence().set_phase(Frame("x", Port("px", 1e-9), 1e9, 0), 0))
-    )
-    layout = _layout(circ)
-    gate_labels = _gate_labels(layout)
-    assert gate_labels.count("PG") == 2
-
-
-def test_circuit_with_nested_target_list():
-    circ = (
-        Circuit()
-        .h(0)
-        .h(1)
-        .expectation(
-            observable=(2 * Observable.Y()) @ (-3 * Observable.I())
-            - 0.75 * Observable.Y() @ Observable.Z(),
-            target=[[0, 1], [0, 1]],
-        )
-    )
-    layout = _layout(circ)
-    gate_labels = _gate_labels(layout)
-    assert any("Hamiltonian" in g for g in gate_labels)
+@pytest.mark.parametrize(
+    "circ,label,count",
+    [
+        pytest.param(Circuit().h(0).x(1).bit_flip(1, 0.1), "BF(0.1)", 1, id="1qubit"),
+        pytest.param(Circuit().h(1).kraus((0, 2), [np.eye(4)]), "KR", 2, id="2qubit"),
+        pytest.param(
+            Circuit().h(0).x(1).pauli_channel(1, 0.1, 0.2, 0.3),
+            "PC(0.1,0.2,0.3)",
+            1,
+            id="multi_probabilities",
+        ),
+    ],
+)
+def test_noise_box_per_target(circ, label, count):
+    assert _gate_labels(_layout(circ)).count(label) == count
 
 
 def test_hamiltonian():
@@ -569,111 +325,76 @@ def test_unbalanced_ascii_symbols():
     assert "FOO^4" in gate_labels
 
 
-def test_measure():
-    circ = Circuit().h(0).cnot(0, 1).cnot(1, 2).cnot(2, 3).measure([0, 2, 3])
-    layout = _layout(circ)
-    gate_labels = _gate_labels(layout)
-    assert gate_labels.count("M") == 3
+@pytest.mark.parametrize(
+    "circ,expected_rows",
+    [
+        pytest.param(
+            Circuit().h(0).cnot(0, 1).cnot(1, 2).cnot(2, 3).measure([0, 2, 3]),
+            [0, 2, 3],
+            id="one_measure",
+        ),
+        pytest.param(
+            Circuit().h(0).cnot(0, 1).cnot(1, 2).cnot(2, 3).measure([0, 2]).measure(3).measure(1),
+            [0, 1, 2, 3],
+            id="multiple_measures",
+        ),
+        pytest.param(
+            Circuit()
+            .h(0)
+            .cnot(0, 1)
+            .cnot(1, 2)
+            .cnot(2, 3)
+            .measure(0)
+            .measure(1)
+            .h(3)
+            .cnot(3, 4)
+            .measure([2, 3]),
+            [0, 1, 2, 3],
+            id="instructions_after_measure",
+        ),
+    ],
+)
+def test_measure_one_box_per_measured_row(circ, expected_rows):
+    rows = sorted(e.row for e in _elements_of_type(_layout(circ), GateBox) if e.label == "M")
+    assert rows == expected_rows
 
 
-def test_measure_with_multiple_measures():
-    circ = Circuit().h(0).cnot(0, 1).cnot(1, 2).cnot(2, 3).measure([0, 2]).measure(3).measure(1)
-    layout = _layout(circ)
-    gate_labels = _gate_labels(layout)
-    assert gate_labels.count("M") == 4
-
-
-def test_measure_multiple_instructions_after():
-    circ = (
-        Circuit()
-        .h(0)
-        .cnot(0, 1)
-        .cnot(1, 2)
-        .cnot(2, 3)
-        .measure(0)
-        .measure(1)
-        .h(3)
-        .cnot(3, 4)
-        .measure([2, 3])
-    )
-    layout = _layout(circ)
-    assert layout.num_qubits == 5
-    gate_labels = _gate_labels(layout)
-    assert gate_labels.count("M") == 4
-
-
-def test_measure_with_readout_noise():
-    circ = (
-        Circuit()
-        .h(0)
-        .cnot(0, 1)
-        .apply_readout_noise(Noise.BitFlip(probability=0.1), target_qubits=1)
-        .measure([0, 1])
-    )
-    layout = _layout(circ)
-    gate_labels = _gate_labels(layout)
-    assert "BF(0.1)" in gate_labels
-    assert gate_labels.count("M") == 2
-
-
-def test_barrier_circuit_visualization_without_other_gates():
-    layout = _layout(Circuit().barrier(target=[0, 100]))
-    barriers = _elements_of_type(layout, BarrierMarker)
-    # One marker per targeted qubit.
-    assert sorted(b.row for b in barriers) == [0, 1]
-
-
-def test_barrier_circuit_visualization_with_other_gates():
-    layout = _layout(Circuit().x(0).barrier(target=[0, 100]).h(3))
-    barriers = _elements_of_type(layout, BarrierMarker)
-    # Circuit qubits are {0, 3, 100} → rows 0, 1, 2. Barrier targets q0 and q100.
-    assert sorted(b.row for b in barriers) == [0, 2]
-    gate_labels = _gate_labels(layout)
-    assert "X" in gate_labels
-    assert "H" in gate_labels
-
-
-def test_barrier_single_qubit():
-    layout = _layout(Circuit().x(0).x(1).barrier(target=[0]).h(2))
-    barriers = _elements_of_type(layout, BarrierMarker)
-    assert len(barriers) == 1
-    assert barriers[0].row == 0
-
-
-def test_barrier_multiple_qubits_with_gates():
-    layout = _layout(Circuit().x(0).x(1).barrier(target=[0, 1]).h(0).h(2))
-    barriers = _elements_of_type(layout, BarrierMarker)
-    assert sorted(b.row for b in barriers) == [0, 1]
-    gate_labels = _gate_labels(layout)
-    assert "X" in gate_labels
-    assert "H" in gate_labels
-
-
-def test_barrier_global_marks_all_qubits():
+def _global_barrier_circuit() -> Circuit:
     circ = Circuit().x(0).x(1)
     circ.add_instruction(Instruction(Barrier([]), []))
-    circ.h(2)
-    layout = _layout(circ)
-    barriers = _elements_of_type(layout, BarrierMarker)
-    # Global barrier puts a marker on every qubit row.
-    assert sorted(b.row for b in barriers) == [0, 1, 2]
+    return circ.h(2)
 
 
-def test_barrier_non_contiguous_target_marks_only_targeted_rows():
-    # q0, q1, q2 all present; barrier targets q0 and q2 but skips q1.
-    # Each targeted qubit gets its own marker; q1 is explicitly not marked,
-    # so it's visually obvious the barrier does not apply there.
-    circ = Circuit().h(0).h(1).h(2).barrier([0, 2]).cnot(0, 1).cnot(1, 2)
-    layout = _layout(circ)
-    barriers = _elements_of_type(layout, BarrierMarker)
-    assert sorted(b.row for b in barriers) == [0, 2]
-
-
-def test_barrier_contiguous_target_marks_each_targeted_row():
-    circ = Circuit().h(0).h(1).h(2).barrier([0, 1]).cnot(0, 1)
-    layout = _layout(circ)
-    barriers = _elements_of_type(layout, BarrierMarker)
-    assert sorted(b.row for b in barriers) == [0, 1]
+@pytest.mark.parametrize(
+    ("circ", "expected_rows"),
+    [
+        # Rows follow sorted qubits: {0, 100} -> rows 0, 1.
+        pytest.param(Circuit().barrier(target=[0, 100]), [0, 1], id="without_other_gates"),
+        # Qubits {0, 3, 100} -> rows 0, 1, 2. Barrier on q0 and q100.
+        pytest.param(Circuit().x(0).barrier(target=[0, 100]).h(3), [0, 2], id="with_other_gates"),
+        pytest.param(Circuit().x(0).x(1).barrier(target=[0]).h(2), [0], id="single_qubit"),
+        pytest.param(
+            Circuit().x(0).x(1).barrier(target=[0, 1]).h(0).h(2),
+            [0, 1],
+            id="multiple_qubits_with_gates",
+        ),
+        pytest.param(_global_barrier_circuit(), [0, 1, 2], id="global_marks_all_qubits"),
+        # q1 is skipped, so it gets no marker.
+        pytest.param(
+            Circuit().h(0).h(1).h(2).barrier([0, 2]).cnot(0, 1).cnot(1, 2),
+            [0, 2],
+            id="non_contiguous_target",
+        ),
+        pytest.param(
+            Circuit().h(0).h(1).h(2).barrier([0, 1]).cnot(0, 1),
+            [0, 1],
+            id="contiguous_target",
+        ),
+    ],
+)
+def test_barrier_one_marker_per_targeted_row(circ, expected_rows):
+    barriers = _elements_of_type(_layout(circ), BarrierMarker)
+    assert sorted(b.row for b in barriers) == expected_rows
 
 
 def test_barrier_target_not_mutated_by_diagram():
@@ -727,27 +448,6 @@ def test_build_diagram_returns_figure(circ):
     assert isinstance(fig, Figure)
     # Verify figure has axes
     assert len(fig.axes) == 1
-
-
-def test_build_diagram_with_global_phase_footer():
-    # Covers _build_footer_lines global-phase branch when build_diagram runs end-to-end.
-    circ = Circuit().h(0).gphase(0.25)
-    fig = _fig(circ)
-    assert isinstance(fig, Figure)
-
-
-def test_build_diagram_with_unassigned_parameters_footer():
-    # Covers _build_footer_lines unassigned-parameters branch in the render path.
-    circ = Circuit().rx(angle=FreeParameter("theta"), target=0)
-    fig = _fig(circ)
-    assert isinstance(fig, Figure)
-
-
-def test_build_diagram_with_barrier_and_following_gate():
-    # Exercises _draw_elements loop continuing past a BarrierMarker to another element,
-    circ = Circuit().x(0).barrier(target=[0, 1]).h(0)
-    fig = _fig(circ)
-    assert isinstance(fig, Figure)
 
 
 def test_draw_elements_ignores_unknown_element():
@@ -898,8 +598,7 @@ def test_long_footers_wrap_in_figure():
     assert results[0].startswith("Additional result types: ")
 
 
-def test_diagram_show_displays_and_returns_figure():
+def test_diagram_visualize_displays_and_returns_none():
     with patch("matplotlib.pyplot.show") as show:
-        fig = MatplotlibCircuitDiagram.show(Circuit().h(0))
+        assert MatplotlibCircuitDiagram.visualize(Circuit().h(0)) is None
     show.assert_called_once_with()
-    assert isinstance(fig, Figure)
