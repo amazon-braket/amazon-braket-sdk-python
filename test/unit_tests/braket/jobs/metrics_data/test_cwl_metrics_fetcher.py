@@ -11,6 +11,7 @@
 # ANY KIND, either express or implied. See the License for the specific
 # language governing permissions and limitations under the License.
 
+import itertools
 from unittest.mock import Mock, call, patch
 
 import pytest
@@ -120,8 +121,15 @@ def test_get_metrics_timeout(mock_add_metrics, mock_get_metrics, aws_session):
     expected_result = {"Test": [0]}
     mock_get_metrics.return_value = expected_result
 
+    clock_reads = itertools.count()
+
+    def fake_clock():
+        return 123.0 + next(clock_reads) * 0.001
+
     fetcher = CwlMetricsFetcher(aws_session, 0.1)
-    result = fetcher.get_metrics_for_job("test_job")
+    with patch("braket.jobs.metrics_data.cwl_metrics_fetcher.time") as mock_time:
+        mock_time.time.side_effect = fake_clock
+        result = fetcher.get_metrics_for_job("test_job")
     logs_client_mock.get_log_events.assert_called()
     mock_add_metrics.assert_called()
     assert result == expected_result
