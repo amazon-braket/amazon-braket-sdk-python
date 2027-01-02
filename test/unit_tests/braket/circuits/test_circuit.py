@@ -508,6 +508,74 @@ def test_add_circuit_with_target_and_mapping(h):
         Circuit().add_circuit(h, target=[10], target_mapping={0: 10})
 
 
+def test_as_verbatim_round_trip():
+    original = Circuit().h(0).cnot(0, 1)
+    wrapped = original.as_verbatim()
+    assert wrapped == Circuit().add_verbatim_box(original)
+    assert wrapped.qubits_frozen
+    assert not original.qubits_frozen
+    assert wrapped.without_verbatim_boxes() == original
+    assert not wrapped.without_verbatim_boxes().qubits_frozen
+    assert "#pragma braket verbatim" in wrapped.to_ir(ir_type=IRType.OPENQASM).source
+
+
+def test_as_verbatim_empty():
+    assert Circuit().as_verbatim() == Circuit()
+
+
+@pytest.mark.parametrize("circ", [Circuit().h(0).measure(0), Circuit().h(0).probability()])
+def test_as_verbatim_rejects_measurements_and_results(circ):
+    with pytest.raises(ValueError):
+        circ.as_verbatim()
+
+
+def test_without_verbatim_boxes_preserves_results_and_parameters():
+    theta = FreeParameter("theta")
+    circ = Circuit().add_verbatim_box(Circuit().rx(0, theta)).barrier().probability()
+    result = circ.without_verbatim_boxes()
+    assert result == Circuit().rx(0, theta).barrier().probability()
+    assert result.parameters == {theta}
+    assert circ.qubits_frozen
+
+
+def test_without_verbatim_boxes_by_index():
+    first = Circuit().h(0)
+    second = Circuit().x(0)
+    circ = Circuit().add_verbatim_box(first).z(0).add_verbatim_box(second).measure(0)
+    assert circ.without_verbatim_boxes(0) == Circuit().h(0).z(0).add_verbatim_box(second).measure(0)
+    assert circ.without_verbatim_boxes(1) == Circuit().add_verbatim_box(first).z(0).x(0).measure(0)
+    assert circ.without_verbatim_boxes(1).qubits_frozen
+    assert circ.without_verbatim_boxes() == Circuit().h(0).z(0).x(0).measure(0)
+
+
+@pytest.mark.parametrize("index", [-1, 1])
+def test_without_verbatim_boxes_invalid_index(index):
+    with pytest.raises(IndexError):
+        Circuit().h(0).as_verbatim().without_verbatim_boxes(index)
+
+
+def test_without_verbatim_boxes_no_boxes():
+    circ = Circuit().x(1)
+    result = circ.without_verbatim_boxes()
+    assert result == circ
+    assert result is not circ
+
+
+@pytest.mark.parametrize(
+    "marker", [compiler_directives.StartVerbatimBox(), compiler_directives.EndVerbatimBox()]
+)
+def test_without_verbatim_boxes_unbalanced(marker):
+    with pytest.raises(ValueError, match="Unmatched"):
+        Circuit().add_instruction(Instruction(marker)).without_verbatim_boxes()
+
+
+def test_without_verbatim_boxes_nested():
+    inner = Circuit().x(0).as_verbatim()
+    outer = Circuit().h(0).add(inner).z(0).as_verbatim()
+    assert outer.without_verbatim_boxes(0) == Circuit().h(0).add(inner).z(0)
+    assert outer.without_verbatim_boxes(1) == Circuit().h(0).x(0).z(0).as_verbatim()
+
+
 def test_add_verbatim_box():
     circ = Circuit().h(0).add_verbatim_box(Circuit().cnot(0, 1))
     expected = (
