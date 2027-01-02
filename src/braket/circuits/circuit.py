@@ -883,6 +883,65 @@ class Circuit:
             self._requires_physical_qubits = True
         return self
 
+    def as_verbatim(self) -> Circuit:
+        """Return a new circuit with the instructions enclosed in a verbatim box.
+
+        An empty circuit stays empty. The original circuit is unchanged.
+
+        Returns:
+            Circuit: A circuit equivalent to `Circuit().add_verbatim_box(self)`.
+
+        Raises:
+            ValueError: If the circuit contains measurements or result types.
+
+        Examples:
+            >>> wrapped = Circuit().h(0).cnot(0, 1).as_verbatim()
+        """
+        return Circuit().add_verbatim_box(self)
+
+    def without_verbatim_boxes(self, box_index: int | None = None) -> Circuit:
+        """Return a new circuit without the selected verbatim delimiters.
+
+        Keep the enclosed instructions and result types. The original circuit is unchanged.
+
+        Args:
+            box_index (int | None): Zero-based index in order of opening delimiters.
+                Defaults to `None`, which removes all boxes.
+
+        Returns:
+            Circuit: A copy with the selected delimiters removed.
+
+        Raises:
+            IndexError: If the index is negative or does not identify a box.
+            ValueError: If the verbatim delimiters are unbalanced.
+
+        Examples:
+            >>> circ = Circuit().h(0).as_verbatim().add_verbatim_box(Circuit().x(1))
+            >>> first_unboxed = circ.without_verbatim_boxes(0)
+            >>> unboxed = circ.without_verbatim_boxes()
+        """
+        result = Circuit()
+        open_boxes = []
+        count = 0
+        for instruction in self.instructions:
+            if isinstance(instruction.operator, compiler_directives.StartVerbatimBox):
+                open_boxes.append(count)
+                count += 1
+                if box_index is None or open_boxes[-1] == box_index:
+                    continue
+            elif isinstance(instruction.operator, compiler_directives.EndVerbatimBox):
+                if not open_boxes:
+                    raise ValueError("Unmatched EndVerbatimBox")
+                current = open_boxes.pop()
+                if box_index is None or current == box_index:
+                    continue
+            result.add_instruction(instruction)
+        if open_boxes:
+            raise ValueError("Unmatched StartVerbatimBox")
+        if box_index is not None and not 0 <= box_index < count:
+            raise IndexError("Verbatim box index out of range")
+        return result.add(self.result_types)
+
     def barrier(self, target: QubitSetInput | None = None) -> Circuit:
         """Add a barrier compiler directive to the circuit.
 
